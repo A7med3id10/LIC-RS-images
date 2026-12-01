@@ -1,7 +1,7 @@
 \documentclass[11pt]{article}
 
 % ============================================================
-% Milestone 2 -- Progress Report Template
+% Milestone 2 -- Progress Report
 % DIP Team Project
 % ============================================================
 \usepackage[margin=1in]{geometry}
@@ -10,6 +10,10 @@
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{ragged2e}
 \usepackage[round]{natbib}
 \usepackage{hyperref}
 \hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
@@ -18,97 +22,218 @@
 \usepackage{caption}
 
 \newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
 
 \title{\LARGE Progress Report \\[4pt]
-\large \todo{Project Title}}
+\large {A9: Remote-Sensing Image Compression for Edge Devices}}
 \author{
-  \todo{Student A Full Name} \and
-  \todo{Student B Full Name} \and
-  \todo{Student C Full Name}
+  \begin{tabular}{ccc}
+    Mohamed Ahmed & Ahmed Eid & Randa Medhat \\
+    2501902 & 2501923 & 2400036
+  \end{tabular}
 }
-\date{Milestone 2 --- \todo{Date} \\{} [COURSE CODE] --- Digital Image Processing}
+\date{Milestone 2 --- {} [CSE681] --- Digital Image Processing}
 
 \begin{document}
+\sloppy
 \maketitle
 
+\begin{center}
+\small\textbf{Project repository: }
+\url{https://github.com/A7med3id10/LIC-RS-images}
+\end{center}
+
 \begin{abstract}
-\todo{3--5 sentences: recap the problem, state what is implemented and working now,
-and headline your single most important preliminary result.}
+We study low-bitrate compression of aerial imagery with a lightweight learned codec
+intended for resource-constrained platforms, using JPEG2000 as the classical baseline on
+the UC Merced Land Use dataset. The JPEG2000 baseline now covers a full rate--distortion
+(RD) curve: 17 target rates from 0.05 to 3~bpp on all 210 test images, with 95\%
+confidence intervals, per-class results, and encode/decode timing. At about 0.5~bpp,
+JPEG2000 reaches $30.58\pm0.58$~dB PSNR and 14.73~dB MS-SSIM. Quality varies strongly by
+land-use class: from 25.0~dB (parking lot) to 38.0~dB (beach) at the same rate.
+While building the curve we found and corrected a small rate-accounting bias in the
+Milestone~1 protocol (Section~\ref{sec:challenges}).
 \end{abstract}
 
+%------------------------------------------------------------------
 \section{Recap}
 \label{sec:recap}
-\todo{1 paragraph: problem, baseline, dataset -- carried over from M1, updated if scope
-changed.}
+Satellites and UAVs produce more imagery than their storage, power and downlink budgets
+can carry, so images must be compressed on board at low bitrates. We compare a lightweight
+learned codec, based on the Mean-Scale Hyperprior \texttt{mbt2018\_mean}
+\citep{minnen2018joint} in CompressAI \citep{begaint2020compressai}, against JPEG2000,
+which is still the standard codec in many remote-sensing pipelines. The dataset is UC
+Merced Land Use (2{,}100 RGB images, $256\times256$, 21 classes) with the seeded,
+class-stratified 80/10/10 split from Milestone~1 (seed 42; 210 test images, 10 per class).
+All metrics follow the Milestone~1 definitions: bpp from the real compressed size, PSNR on
+8-bit RGB, MS-SSIM with \texttt{pytorch\_msssim}, and MS-SSIM in dB as
+$-10\log_{10}(1-\text{MS-SSIM})$, the same transform used by \citet{wang2025towards}.
+The scope has not changed since Milestone~1.
 
+%------------------------------------------------------------------
 \section{Implementation Status}
 \label{sec:status}
-\todo{What is built and working right now. Be concrete: architecture as actually
-implemented (not as planned), training configuration, any deviation from the M1 plan
-and why.}
 
-\subsection{Baseline Reproduction}
-\todo{Confirm the baseline is reproduced and working; report its numbers.}
+\subsection{Baseline Reproduction: Full JPEG2000 RD Curve}
+\label{sec:baseline}
+The baseline is implemented in \texttt{eval\_jp2k.py} and runs end to end on the test
+split with a single command:
+\begin{center}
+\small\texttt{python eval\_jp2k.py eval --root UCMerced\_LandUse/Images --full --out results/jp2k\_rd}\\
+\small\texttt{python plot\_rd.py --results results/jp2k\_rd}
+\end{center}
 
-\subsection{Your Method}
-\todo{Status of your extension/contribution: what runs end-to-end, what doesn't yet.}
+\paragraph{Codec configuration.} JPEG2000 is OpenJPEG~2.5.4 called through Pillow~13.0,
+with the same parameters as Milestone~1: \texttt{quality\_mode="rates"} with a
+compression ratio of $24/\text{bpp}$ relative to 24-bit RGB, the irreversible 9/7 wavelet,
+the RGB$\to$YCC colour transform (\texttt{mct=1}), 6 resolution levels and a single
+quality layer. Each image is encoded at each target rate, decoded from memory, and
+compared with the original. The actual bpp is measured from the encoded byte count.
 
+\paragraph{Changes since Milestone~1.}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Dense rate grid.} Milestone~1 used six rates (0.25--2~bpp). The full
+  curve uses 17 rates:
+  $\{0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 0.60, 0.75, 1.00, 1.25, 1.50, 1.75, 2.00, 2.50, 3.00\}$.
+  The grid is densest between 0.1 and 1~bpp, where the curve bends most and where learned
+  codecs are usually compared \citep{wang2025towards}. It extends to 3~bpp so that every
+  learned-codec point lies between two JPEG2000 points, as interpolation at matched bpp
+  and BD-rate require. It contains all six Milestone~1 rates.
+  \item \textbf{Raw codestream instead of the JP2 file format} (option
+  \texttt{--container j2k}, now the default). See Section~\ref{sec:challenges}.
+  \item \textbf{Uncertainty.} For each rate we report the standard deviation over images
+  and the half-width of the 95\% confidence interval of the mean,
+  $1.96\,s/\sqrt{n}$ with $n=210$.
+  \item \textbf{Timing.} The per-image encode and decode wall times are recorded; we report
+  the median over images for each rate (single thread on a 10th-generation Intel Core CPU, no GPU).
+  \item \textbf{Reproducibility.} \texttt{env.json} records the Python, Pillow, OpenJPEG
+  and NumPy versions, the rate grid, the container, all codec parameters and the CPU.
+  \item \textbf{Plotting.} The new script \texttt{plot\_rd.py} draws the RD curves with
+  confidence bands and the per-class panels. Its \texttt{--codec NAME=file.csv} option
+  overlays any other codec on the same axes; the learned-codec comparison uses it.
+\end{itemize}
+
+\paragraph{Consistency with Milestone~1.} Run with \texttt{--container jp2}, the new
+script reproduces the Milestone~1 per-image results exactly at all 1{,}260 points
+(210 images $\times$ 6 rates). The code changes therefore do not alter the baseline
+itself; only the rate accounting differs.
+
+%------------------------------------------------------------------
 \section{Preliminary Results}
 \label{sec:results}
-\todo{At least one quantitative table or rate-distortion/accuracy curve comparing your
-method (even partially trained) to the baseline, plus 2--3 qualitative examples.}
 
-\begin{table}[h]
+\subsection{JPEG2000 Rate--Distortion Curve}
+Table~\ref{tab:jp2k} lists the full curve and Figure~\ref{fig:rd} plots it. PSNR rises
+from 22.0~dB at 0.05~bpp to 41.9~dB at 3~bpp, and the slope flattens as the rate grows:
+doubling the rate from 0.25 to 0.5~bpp gains 2.9~dB, while doubling from 1.5 to 3~bpp
+gains 5.4~dB over a six-times wider bpp interval. The actual bpp is within 2\% of the
+target at every rate from 0.1~bpp upwards, so the codec's rate control is reliable.
+The 95\% confidence intervals are narrow ($\pm0.53$ to $\pm0.60$~dB PSNR) although the
+spread between images is large (standard deviation 3.9--4.4~dB); most of that spread is
+explained by land-use class (Section~\ref{sec:perclass}).
+
+The numbers are plausible for this setting. They are of the same order as the JPEG2000
+results reported on UC Merced by \citet{wang2025towards}.
+
+\begin{table}[H]
 \centering
-\caption{Preliminary quantitative comparison.}
-\label{tab:prelim}
-\begin{tabular}{@{}lccc@{}}
+\small
+\caption{JPEG2000 (raw codestream) on the UC Merced test split. Means over 210 images;
+$\pm$ is the 95\% confidence interval of the mean. Timing is the median per image, in
+milliseconds, on one CPU thread.}
+\label{tab:jp2k}
+\begin{tabular}{@{}cccccc@{}}
 \toprule
-\textbf{Method} & \textbf{Metric 1} & \textbf{Metric 2} & \textbf{Notes} \\
+Target bpp & Actual bpp & PSNR (dB) & MS-SSIM & MS-SSIM (dB) & Enc / dec (ms) \\
 \midrule
-Baseline        & \todo{val} & \todo{val} & \todo{} \\
-Ours (partial)  & \todo{val} & \todo{val} & \todo{} \\
+0.05 & 0.050 & $22.00 \pm 0.53$ & 0.7196 & $\phantom{0}5.81 \pm 0.23$ & 11.6 / 1.5 \\
+0.10 & 0.100 & $24.42 \pm 0.55$ & 0.8431 & $\phantom{0}8.36 \pm 0.23$ & 11.7 / 1.6 \\
+0.15 & 0.148 & $25.82 \pm 0.55$ & 0.8880 & $\phantom{0}9.85 \pm 0.24$ & 12.1 / 1.7 \\
+0.20 & 0.197 & $26.85 \pm 0.56$ & 0.9125 & $10.94 \pm 0.24$ & 12.1 / 1.7 \\
+0.25 & 0.246 & $27.68 \pm 0.56$ & 0.9283 & $11.82 \pm 0.25$ & 12.0 / 1.8 \\
+0.30 & 0.295 & $28.40 \pm 0.57$ & 0.9393 & $12.57 \pm 0.26$ & 11.7 / 1.8 \\
+0.40 & 0.394 & $29.61 \pm 0.57$ & 0.9534 & $13.78 \pm 0.28$ & 11.6 / 1.9 \\
+0.50 & 0.493 & $30.58 \pm 0.58$ & 0.9622 & $14.73 \pm 0.29$ & 11.9 / 2.1 \\
+0.60 & 0.592 & $31.40 \pm 0.58$ & 0.9686 & $15.59 \pm 0.30$ & 12.0 / 2.2 \\
+0.75 & 0.743 & $32.51 \pm 0.59$ & 0.9755 & $16.71 \pm 0.32$ & 11.7 / 2.4 \\
+1.00 & 0.991 & $34.02 \pm 0.59$ & 0.9822 & $18.19 \pm 0.34$ & 12.5 / 2.7 \\
+1.25 & 1.240 & $35.32 \pm 0.59$ & 0.9866 & $19.49 \pm 0.36$ & 14.8 / 4.2 \\
+1.50 & 1.490 & $36.48 \pm 0.59$ & 0.9895 & $20.61 \pm 0.38$ & 15.1 / 4.6 \\
+1.75 & 1.740 & $37.56 \pm 0.59$ & 0.9916 & $21.67 \pm 0.40$ & 16.6 / 5.6 \\
+2.00 & 1.988 & $38.53 \pm 0.59$ & 0.9931 & $22.60 \pm 0.41$ & 15.2 / 5.4 \\
+2.50 & 2.488 & $40.32 \pm 0.60$ & 0.9953 & $24.36 \pm 0.44$ & 14.8 / 6.0 \\
+3.00 & 2.983 & $41.88 \pm 0.60$ & 0.9966 & $25.89 \pm 0.46$ & 14.7 / 6.7 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
-% \includegraphics[width=0.8\linewidth]{figures/preliminary_result.png}
-\caption{\todo{Describe what this figure actually shows -- not what you expected it to
-show. If the qualitative result is weaker or different than hoped, say so and explain
-your current hypothesis.}}
-\label{fig:prelim}
+\includegraphics[width=\linewidth]{figures/rd_jp2k.png}
+\caption{JPEG2000 rate--distortion curves on the UC Merced test split (210 images):
+PSNR (left) and MS-SSIM in dB (right) against actual bpp. Markers are the 17 measured
+rates; the shaded band is the 95\% confidence interval of the mean.}
+\label{fig:rd}
 \end{figure}
 
+\paragraph{Runtime.} Encoding takes 12--17~ms per $256\times256$ image, and decoding
+1.5--6.7~ms, growing with the rate because more code-blocks must be decoded. These
+CPU-only times set the reference that the learned codec has to approach to be useful on an
+edge device.
+
+\subsection{Per-Class Behaviour}
+\label{sec:perclass}
+Figure~\ref{fig:perclass} shows one RD curve per land-use class. The classes differ far
+more than the confidence interval of the overall mean. At about 0.5~bpp, the hardest
+classes are parking lot (25.0~dB), chaparral (27.2~dB) and mobile-home park (27.2~dB),
+which are dense in small, high-contrast structures. The easiest are beach (38.0~dB), golf
+course (35.0~dB) and baseball diamond (33.5~dB), which contain large smooth regions.
+The 13~dB gap between parking lot and beach persists at every rate (21.8 vs.\ 35.0~dB at
+0.25~bpp; 29.0 vs.\ 41.5~dB at 1~bpp). A single mean RD curve therefore hides most of
+the variation, and we will report per-class results for both codecs in Milestone~3.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rd_jp2k_per_class.png}
+\caption{JPEG2000 PSNR against actual bpp for each of the 21 land-use classes
+(10 test images each), ordered from hardest to easiest at 0.5~bpp. The grey line in every
+panel is the all-class mean.}
+\label{fig:perclass}
+\end{figure}
+
+%------------------------------------------------------------------
 \section{Challenges \& Deviations from the M1 Plan}
 \label{sec:challenges}
-\todo{Be specific and honest. What did not work as planned? What did you change and
-why? This section is graded on candor and problem-solving, not on everything having
-gone smoothly.}
 
-\section{Updated Work Breakdown \& MVP Status}
-\label{sec:workbreakdown}
-\todo{State explicitly whether the M1 minimum-viable deliverable has been reached. If
-not, what is the revised plan to reach it before M3?}
+\paragraph{Rate-accounting bias in the Milestone~1 baseline.} In Milestone~1, Pillow
+wrote JPEG2000 in the JP2 file format, which wraps the codestream in metadata boxes. These
+add a constant 85 bytes per image, or 0.0104~bpp for a $256\times256$ image. OpenJPEG's
+rate target applies to the whole output, so those 85 bytes were taken from the budget for
+image data. A learned codec is charged only for its entropy-coded bitstream, so the
+Milestone~1 protocol put JPEG2000 at a small disadvantage. The effect is largest at low
+rates: 0.0104~bpp is about 10\% of the budget at 0.1~bpp. We now encode the raw
+codestream (\texttt{no\_jp2=True}), which contains everything a decoder needs. This raises
+PSNR at the same target rate by 0.16~dB at 0.25~bpp, 0.10~dB at 0.5~bpp, 0.05~dB at 1~bpp
+and 0.03~dB at 2~bpp, consistent with shifting the curve left by 0.0104~bpp.
+Table~\ref{tab:m1vsm2} compares the two. Milestone~1 used the JP2 format; all Milestone~2
+and later comparisons use the raw codestream. The Milestone~1 files in \texttt{results/}
+are kept unchanged.
 
-\begin{table}[h]
+\begin{table}[H]
 \centering
-\caption{Updated milestone task allocation.}
-\label{tab:tasks}
-\begin{tabular}{@{}p{0.12\linewidth}p{0.26\linewidth}p{0.26\linewidth}p{0.26\linewidth}@{}}
+\caption{PSNR (dB) of JPEG2000 on the test split with the JP2 file format (Milestone~1)
+and with the raw codestream (Milestone~2) at the six Milestone~1 rates.}
+\label{tab:m1vsm2}
+\begin{tabular}{@{}lcccccc@{}}
 \toprule
-\textbf{Milestone} & \textbf{Student A} & \textbf{Student B} & \textbf{Student C} \\
+Target bpp & 0.25 & 0.50 & 0.75 & 1.00 & 1.50 & 2.00 \\
 \midrule
-M2 (Wk 6) -- completed & \todo{what was done} & \todo{what was done} & \todo{what was done} \\
-M3 (Wk 9) -- planned   & \todo{task} & \todo{task} & \todo{task} \\
+JP2 file (M1)        & 27.52 & 30.48 & 32.45 & 33.97 & 36.44 & 38.50 \\
+Raw codestream (M2)  & 27.68 & 30.58 & 32.51 & 34.02 & 36.48 & 38.53 \\
+Difference           & +0.16 & +0.10 & +0.06 & +0.05 & +0.04 & +0.03 \\
 \bottomrule
 \end{tabular}
 \end{table}
-
-\section{Next Steps}
-\label{sec:next}
-\todo{Concrete plan for Weeks 7--9.}
 
 \bibliographystyle{unsrtnat}
 \bibliography{references}

@@ -15,6 +15,7 @@ import json
 import platform
 import random
 import sys
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -115,10 +116,31 @@ class UCMercedDataset:
 # --------------------------------------------------------------------------- #
 # JPEG2000 + metrics
 # --------------------------------------------------------------------------- #
-def j2k_roundtrip(img: Image.Image, target_bpp: float):
-    """Encode with OpenJPEG (via Pillow) at a target rate; return (recon, actual_bpp)."""
+# Milestone-2 "full" RD grid: dense where the curve bends (low rates) and where
+# learned codecs operate (0.1-1.0 bpp, the range plotted in Wang et al. 2025),
+# extended to 3 bpp so any learned-codec point can be bracketed by JPEG2000
+# points (needed for matched-bpp interpolation and BD-rate). It contains the
+# six M1 rates, so the M1 table can be read off this run.
+FULL_RATES = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 0.60, 0.75,
+              1.00, 1.25, 1.50, 1.75, 2.00, 2.50, 3.00]
+
+
+def j2k_roundtrip(img: Image.Image, target_bpp: float, container: str = "j2k"):
+    """Encode with OpenJPEG (via Pillow) at a target rate.
+
+    Returns (recon, actual_bpp, encode_seconds, decode_seconds).
+
+    container="j2k" writes the raw JPEG2000 codestream; "jp2" wraps it in the
+    JP2 file format, which adds 85 bytes of metadata boxes (~0.0104 bpp on a
+    256x256 image). OpenJPEG's rate target covers the whole output, so with
+    "jp2" those 85 bytes come out of the image-data budget. Learned codecs are
+    charged only for their entropy-coded bitstream, so the raw codestream is
+    the fair choice for RD comparisons. M1 used "jp2" (reproduced bit-exactly
+    with --container jp2).
+    """
     ratio = 24.0 / target_bpp  # 24 bits/pixel for 8-bit RGB
     buf = io.BytesIO()
+    t0 = time.perf_counter()
     img.save(
         buf, "JPEG2000",
         quality_mode="rates",
@@ -126,11 +148,15 @@ def j2k_roundtrip(img: Image.Image, target_bpp: float):
         irreversible=True,   # 9/7 wavelet (lossy)
         mct=1,               # RGB->YCC colour transform (ignored by old Pillow versions)
         num_resolutions=6,
+        no_jp2=(container == "j2k"),
     )
+    t_enc = time.perf_counter() - t0
     data = buf.getvalue()
-    rec = Image.open(io.BytesIO(data)).convert("RGB")
+    t0 = time.perf_counter()
+    rec = Image.open(io.BytesIO(data)).convert("RGB")  # convert() forces the decode
+    t_dec = time.perf_counter() - t0
     bpp = 8.0 * len(data) / (img.width * img.height)
-    return rec, bpp
+    return rec, bpp, t_enc, t_dec
  
  
 def psnr(a: np.ndarray, b: np.ndarray):
@@ -160,40 +186,63 @@ def run_eval(args):
     ds = UCMercedDataset(args.root, args.split)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    from PIL import features
     msssim = make_msssim()
-    print(f"Test images: {len(ds)} | classes: {len(ds.classes)} | rates: {args.rates}")
- 
+    rates = FULL_RATES if args.full else args.rates
+    print(f"Test images: {len(ds)} | classes: {len(ds.classes)} | "
+          f"container: {args.container} | rates: {rates}")
+
+    # Decode every test image once; the rate loop re-uses them.
+    images = [ds[i] for i in range(len(ds))]
+
     rows = []
-    for ti, target in enumerate(args.rates):
-        for i in range(len(ds)):
-            img, cls, rel = ds[i]
-            rec, bpp = j2k_roundtrip(img, target)
+    for ti, target in enumerate(rates):
+        for img, cls, rel in images:
+            rec, bpp, t_enc, t_dec = j2k_roundtrip(img, target, args.container)
             a, b = np.asarray(img), np.asarray(rec)
             ms = msssim(a, b)
             rows.append(dict(path=rel, **{"class": cls}, target_bpp=target, bpp=bpp,
-                             psnr=psnr(a, b), msssim=ms, msssim_db=msssim_db(ms)))
-        print(f"  rate {target:.2f} bpp done ({ti + 1}/{len(args.rates)})")
- 
+                             psnr=psnr(a, b), msssim=ms, msssim_db=msssim_db(ms),
+                             enc_ms=1e3 * t_enc, dec_ms=1e3 * t_dec))
+        print(f"  rate {target:.2f} bpp done ({ti + 1}/{len(rates)})")
+
     df = pd.DataFrame(rows)
     df.to_csv(out / "jp2k_per_image.csv", index=False)
- 
+
+    def ci95(x):
+        # half-width of the 95% confidence interval of the mean (normal approx.;
+        # n=210 per rate, so t and z quantiles differ by <1%)
+        return 1.96 * x.std(ddof=1) / np.sqrt(len(x))
+
     agg = (df.groupby("target_bpp")
-             .agg(actual_bpp=("bpp", "mean"), psnr_db=("psnr", "mean"),
-                  msssim=("msssim", "mean"), msssim_db=("msssim_db", "mean"),
+             .agg(actual_bpp=("bpp", "mean"), bpp_std=("bpp", "std"),
+                  psnr_db=("psnr", "mean"), psnr_std=("psnr", "std"),
+                  psnr_ci95=("psnr", ci95),
+                  msssim=("msssim", "mean"),
+                  msssim_db=("msssim_db", "mean"), msssim_db_std=("msssim_db", "std"),
+                  msssim_db_ci95=("msssim_db", ci95),
+                  enc_ms=("enc_ms", "median"), dec_ms=("dec_ms", "median"),
                   n=("path", "count"))
              .reset_index())
     agg.to_csv(out / "jp2k_baseline_table.csv", index=False)
- 
+
     # per-class table (needed for Milestone 3, cheap to produce now)
     per_class = (df.groupby(["class", "target_bpp"])
                    .agg(actual_bpp=("bpp", "mean"), psnr_db=("psnr", "mean"),
-                        msssim_db=("msssim_db", "mean"))
+                        psnr_std=("psnr", "std"), msssim_db=("msssim_db", "mean"),
+                        n=("path", "count"))
                    .reset_index())
     per_class.to_csv(out / "jp2k_per_class.csv", index=False)
- 
+
     with open(out / "env.json", "w") as fh:
         json.dump({"python": platform.python_version(), "pillow": PIL.__version__,
-                   "numpy": np.__version__, "rates": args.rates,
+                   "openjpeg": features.version_codec("jpg_2000"),
+                   "numpy": np.__version__, "rates": rates,
+                   "container": args.container,
+                   "codec_params": {"quality_mode": "rates", "irreversible": True,
+                                    "mct": 1, "num_resolutions": 6, "layers": 1},
+                   "timing": "enc_ms/dec_ms = per-image median wall time, "
+                             "single thread, " + platform.processor(),
                    "split": str(args.split)}, fh, indent=2)
  
     print("\nJPEG2000 baseline (mean over test set)")
@@ -220,6 +269,11 @@ def main():
     e.add_argument("--root", required=True)
     e.add_argument("--split", default="splits/test.csv")
     e.add_argument("--rates", type=float, nargs="+", default=[0.25, 0.5, 0.75, 1.0, 1.5, 2.0])
+    e.add_argument("--full", action="store_true",
+                   help="use the dense M2 grid FULL_RATES instead of --rates")
+    e.add_argument("--container", choices=["j2k", "jp2"], default="j2k",
+                   help="j2k = raw codestream (fair bpp, default); "
+                        "jp2 = JP2 file wrapper, +85 bytes (what M1 used)")
     e.add_argument("--out", default="results")
 
     args = p.parse_args()
