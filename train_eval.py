@@ -1,8 +1,10 @@
 import os
 import time
+import random
 import argparse
 from math import log10
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 import torch.optim as optim
@@ -159,7 +161,7 @@ def test_real(model, csv_path, data_root, device):
         tot_psnr += compute_psnr(x, rec)
 
     n = len(loader)
-    return tot_bpp / n, tot_psnr / n
+    return tot_bpp / n, tot_psnr / n, n
 
 
 # ---------------------------------------------------------------
@@ -167,7 +169,9 @@ def test_real(model, csv_path, data_root, device):
 # ---------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data_root", default="./UCMerced_LandUse")
+    # The split CSVs store paths like "agricultural/agricultural01.tif", which are
+    # relative to the Images folder, not to UCMerced_LandUse itself.
+    parser.add_argument("--data_root", default="./UCMerced_LandUse/Images")
     parser.add_argument("--csv_dir", default="./splits")
     parser.add_argument("--N", type=int, default=80)
     parser.add_argument("--M", type=int, default=128)
@@ -176,10 +180,21 @@ def main():
     parser.add_argument("--lmbda", type=float, default=0.01)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--aux_lr", type=float, default=1e-3)
+    parser.add_argument("--seed", type=int, default=42,
+                        help="seed for weight init, shuffling and augmentation")
     parser.add_argument("--ckpt", default="./checkpoints/best_lightweight_mbt2018.pth.tar")
     parser.add_argument("--eval_only", action="store_true",
                         help="skip training, load the checkpoint and run the real test eval")
     args = parser.parse_args()
+
+    if not os.path.isdir(args.data_root):
+        parser.error(f"--data_root {args.data_root!r} does not exist "
+                     "(it must be the folder that contains the 21 class folders)")
+
+    # Fixed seed so a training run is reproducible (same split seed as the M1 pipeline).
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"=== Starting Pipeline on {device} ===")
@@ -195,7 +210,8 @@ def main():
 
         pin = device.type == "cuda"
         train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True,
-                                  num_workers=2, pin_memory=pin)
+                                  num_workers=2, pin_memory=pin,
+                                  generator=torch.Generator().manual_seed(args.seed))
         val_loader = DataLoader(val_dataset, batch_size=args.batch_size, shuffle=False,
                                 num_workers=2, pin_memory=pin)
         print(f"Train: {len(train_dataset)} images | Val: {len(val_dataset)} images")
@@ -237,14 +253,14 @@ def main():
     model = LightweightMBT2018Mean(N=ckpt["N"], M=ckpt["M"]).to(device)
     model.load_state_dict(ckpt["state_dict"])
 
-    bpp, psnr = test_real(model, os.path.join(args.csv_dir, "test.csv"),
-                          args.data_root, device)
-    print(f"Test (210 images) | real bpp: {bpp:.4f} | PSNR: {psnr:.2f} dB")
+    bpp, psnr, n = test_real(model, os.path.join(args.csv_dir, "test.csv"),
+                             args.data_root, device)
+    print(f"Test ({n} images) | real bpp: {bpp:.4f} | PSNR: {psnr:.2f} dB")
 
 
 if __name__ == "__main__":
     main()
 
-# py -3.12 train_eval.py
-# py -3.12 train_eval.py --epochs 100
-# py -3.12 train_eval.py --eval_only
+# python train_eval.py                 (5-epoch smoke test)
+# python train_eval.py --epochs 100
+# python train_eval.py --eval_only     (test the saved checkpoint only)

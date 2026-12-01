@@ -6,6 +6,8 @@ torchvision==0.17.2
 numpy==1.26.4
 Pillow==10.4.0
 matplotlib==3.8.4
+pandas
+pytorch-msssim
 
 # LaTeX tooling used for VS Code authoring and compilation
 # Install a local TeX distribution such as:
