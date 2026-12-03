@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""
+Evaluate the lightweight MBT2018-mean codec on the UC Merced TEST split.
+
+Computes exactly the same metrics as eval_jp2k.py so the two can be plotted
+on the same Rate-Distortion axes:
+    bpp (real bitstream), PSNR, MS-SSIM, MS-SSIM (dB), enc_ms, dec_ms
+
+Outputs (in --out, default results/), file names use --tag (default "lightweight"):
+    <tag>_per_image.csv   one row per (checkpoint, image)
+    <tag>_table.csv       mean / std / 95% CI per checkpoint (same columns as jp2k_baseline_table.csv)
+    <tag>_per_class.csv   per land-use class, per checkpoint (for Milestone 3)
+    <tag>_env.json        versions, parameter counts, settings
+
+Usage
+    python eval_lightweight.py --root UCMerced_LandUse --ckpts checkpoints/best_lightweight_mbt2018.pth.tar
+    python eval_lightweight.py --root UCMerced_LandUse --ckpts ckpt_l0018.pth.tar ckpt_l0067.pth.tar ckpt_l025.pth.tar
+
+Several checkpoints (one per lambda) give several points on the RD curve.
+"""
+
+import argparse
+import csv
+import json
+import platform
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from PIL import Image
+
+from para import LightweightMBT2018Mean
+
+
+# --------------------------------------------------------------------------- #
+# Data (same split files as the JPEG2000 baseline)
+# --------------------------------------------------------------------------- #
+def read_split(path: Path):
+    with open(path) as fh:
+        return [(r["path"], r["class"]) for r in csv.DictReader(fh)]
+
+
+# --------------------------------------------------------------------------- #
+# Metrics (identical definitions to eval_jp2k.py, computed on uint8 images)
+# --------------------------------------------------------------------------- #
+def psnr(a: np.ndarray, b: np.ndarray):
+    mse = np.mean((a.astype(np.float64) - b.astype(np.float64)) ** 2)
+    return float("inf") if mse == 0 else 10 * np.log10(255.0 ** 2 / mse)
+
+
+def make_msssim():
+    from pytorch_msssim import ms_ssim
+
+    def f(a: np.ndarray, b: np.ndarray):
+        ta = torch.from_numpy(a).permute(2, 0, 1)[None].float()
+        tb = torch.from_numpy(b).permute(2, 0, 1)[None].float()
+        return float(ms_ssim(ta, tb, data_range=255.0, size_average=True))
+    return f
+
+
+def msssim_db(v):
+    return -10 * np.log10(max(1 - v, 1e-10))
+
+
+# --------------------------------------------------------------------------- #
+# Codec round trip
+# --------------------------------------------------------------------------- #
+def pad_to_multiple(x, multiple=64):
+    h, w = x.shape[-2:]
+    ph = (multiple - h % multiple) % multiple
+    pw = (multiple - w % multiple) % multiple
+    if ph == 0 and pw == 0:
+        return x
+    return F.pad(x, (0, pw, 0, ph), mode="replicate")
+
+
+def sync(device):
+    if device.type == "cuda":
+        torch.cuda.synchronize()
+
+
+@torch.no_grad()
+def codec_roundtrip(model, a: np.ndarray, device):
+    """a: HxWx3 uint8. Returns (recon uint8 HxWx3, bpp, enc_seconds, dec_seconds).
+
+    bpp counts only the entropy-coded bitstream (all latent strings), divided by
+    the ORIGINAL h*w (not the padded size), like the raw j2k codestream.
+    """
+    x = torch.from_numpy(a).permute(2, 0, 1).unsqueeze(0).float().div(255.0).to(device)
+    h, w = x.shape[-2:]
+    x_pad = pad_to_multiple(x, 64)
+
+    sync(device)
+    t0 = time.perf_counter()
+    out = model.compress(x_pad)
+    sync(device)
+    t_enc = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    rec = model.decompress(out["strings"], out["shape"])["x_hat"]
+    sync(device)
+    t_dec = time.perf_counter() - t0
+
+    rec = rec[..., :h, :w].clamp(0, 1)
+    rec_np = (rec.squeeze(0).permute(1, 2, 0).cpu().numpy() * 255.0).round().astype(np.uint8)
+
+    num_bytes = sum(len(s[0]) for s in out["strings"])
+    bpp = 8.0 * num_bytes / (h * w)
+    return rec_np, bpp, t_enc, t_dec
+
+
+def load_model(ckpt_path, device):
+    ckpt = torch.load(ckpt_path, map_location=device)
+    model = LightweightMBT2018Mean(N=ckpt["N"], M=ckpt["M"]).to(device)
+    model.load_state_dict(ckpt["state_dict"])
+    model.eval()
+    model.update(force=True)  # build CDF tables for the arithmetic coder
+    return model, ckpt
+
+
+# --------------------------------------------------------------------------- #
+# Main evaluation
+# --------------------------------------------------------------------------- #
+def run_eval(args):
+    import pandas as pd
+
+    torch.set_num_threads(args.threads)
+    device = torch.device(args.device)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    items = read_split(Path(args.split))
+    root = Path(args.root)
+    classes = sorted({c for _, c in items})
+    msssim = make_msssim()
+    print(f"Test images: {len(items)} | classes: {len(classes)} | "
+          f"device: {device} | threads: {args.threads} | checkpoints: {len(args.ckpts)}")
+
+    # Load every test image once; reused for every checkpoint.
+    images = [(np.asarray(Image.open(root / rel).convert("RGB")), c, rel) for rel, c in items]
+
+    rows, model_info = [], []
+    for ci, ckpt_path in enumerate(args.ckpts):
+        model, ckpt = load_model(ckpt_path, device)
+        lmbda = ckpt.get("lmbda", float("nan"))
+        n_params = sum(p.numel() for p in model.parameters())
+        model_info.append({"ckpt": str(ckpt_path), "N": ckpt["N"], "M": ckpt["M"],
+                           "lmbda": lmbda, "epoch": ckpt.get("epoch"),
+                           "params": n_params,
+                           "ckpt_file_mb": round(Path(ckpt_path).stat().st_size / 1e6, 2)})
+
+        # Warm-up on the first image (not measured) so the first timing is not inflated.
+        codec_roundtrip(model, images[0][0], device)
+
+        for a, cls, rel in images:
+            rec, bpp, t_enc, t_dec = codec_roundtrip(model, a, device)
+            ms = msssim(a, rec)
+            rows.append(dict(path=rel, **{"class": cls}, lmbda=lmbda, ckpt=Path(ckpt_path).name,
+                             bpp=bpp, psnr=psnr(a, rec), msssim=ms, msssim_db=msssim_db(ms),
+                             enc_ms=1e3 * t_enc, dec_ms=1e3 * t_dec))
+        print(f"  checkpoint {ci + 1}/{len(args.ckpts)} done "
+              f"(lambda={lmbda}, params={n_params / 1e6:.3f}M)")
+
+    df = pd.DataFrame(rows)
+    df.to_csv(out / f"{args.tag}_per_image.csv", index=False)
+
+    def ci95(x):
+        return 1.96 * x.std(ddof=1) / np.sqrt(len(x))
+
+    agg = (df.groupby(["lmbda", "ckpt"])
+             .agg(actual_bpp=("bpp", "mean"), bpp_std=("bpp", "std"),
+                  psnr_db=("psnr", "mean"), psnr_std=("psnr", "std"),
+                  psnr_ci95=("psnr", ci95),
+                  msssim=("msssim", "mean"),
+                  msssim_db=("msssim_db", "mean"), msssim_db_std=("msssim_db", "std"),
+                  msssim_db_ci95=("msssim_db", ci95),
+                  enc_ms=("enc_ms", "median"), dec_ms=("dec_ms", "median"),
+                  n=("path", "count"))
+             .reset_index()
+             .sort_values("actual_bpp"))
+    agg.to_csv(out / f"{args.tag}_table.csv", index=False)
+
+    per_class = (df.groupby(["class", "lmbda", "ckpt"])
+                   .agg(actual_bpp=("bpp", "mean"), psnr_db=("psnr", "mean"),
+                        psnr_std=("psnr", "std"), msssim_db=("msssim_db", "mean"),
+                        n=("path", "count"))
+                   .reset_index())
+    per_class.to_csv(out / f"{args.tag}_per_class.csv", index=False)
+
+    with open(out / f"{args.tag}_env.json", "w") as fh:
+        json.dump({"python": platform.python_version(), "torch": torch.__version__,
+                   "numpy": np.__version__, "device": str(device), "threads": args.threads,
+                   "models": model_info,
+                   "timing": "enc_ms/dec_ms = per-image median wall time of model.compress / "
+                             "model.decompress (includes arithmetic coding), " + platform.processor(),
+                   "split": str(args.split)}, fh, indent=2)
+
+    print("\nLightweight codec (mean over test set)")
+    print(agg.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+    print("\nSaved to", out)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--root", required=True, help="folder with <class>/<image> subfolders")
+    p.add_argument("--split", default="splits/test.csv")
+    p.add_argument("--ckpts", nargs="+", required=True,
+                   help="one or more checkpoints (one per lambda -> one RD point each)")
+    p.add_argument("--out", default="results")
+    p.add_argument("--tag", default="lightweight")
+    p.add_argument("--device", default="cpu",
+                   help="cpu (default, comparable to the single-thread JPEG2000 timing) or cuda")
+    p.add_argument("--threads", type=int, default=1, help="CPU threads for torch")
+    run_eval(p.parse_args())
+
+
+if __name__ == "__main__":
+    main()
