@@ -180,10 +180,19 @@ def main():
     parser.add_argument("--aux_lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42,
                         help="seed for weight init, shuffling and augmentation")
-    parser.add_argument("--ckpt", default="./checkpoints/best_lightweight_mbt2018.pth.tar")
+    parser.add_argument("--ckpt", default=None,
+                        help="checkpoint path (defaults to a seed/epoch-specific filename)")
     parser.add_argument("--eval_only", action="store_true",
                         help="skip training, load the checkpoint and run the real test eval")
     args = parser.parse_args()
+
+    if args.ckpt is None:
+        if args.eval_only:
+            args.ckpt = "./checkpoints/best_lightweight_mbt2018.pth.tar"
+        else:
+            args.ckpt = (
+                f"./checkpoints/lightweight_mbt2018_seed{args.seed}_{args.epochs}epochs.pth.tar"
+            )
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -261,4 +270,5 @@ if __name__ == "__main__":
 
 # py -3.12 train_eval.py
 # py -3.12 train_eval.py --epochs 100
+# py -3.12 train_eval.py --epochs 250
 # py -3.12 train_eval.py --eval_only
