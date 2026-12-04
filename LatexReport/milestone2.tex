@@ -32,7 +32,7 @@
     2501902 & 2501923 & 2400036
   \end{tabular}
 }
-\date{Milestone 2 --- {4/11/2026}\\{} [CSE681] --- Digital Image Processing}
+\date{Milestone 2 --- {4/12/2026}\\{} [CSE681] --- Digital Image Processing}
 
 \begin{document}
 \sloppy
@@ -45,21 +45,24 @@
 
 \begin{abstract}
 We study low-bitrate compression of UC Merced aerial images using JPEG2000 and a
-lightweight learned codec based on the Mean-Scale Hyperprior. The JPEG2000 baseline
+depthwise-separable learned codec based on the Mean-Scale Hyperprior. The JPEG2000 baseline
 has been evaluated at 17 rates on all 210 test images, and the depthwise-separable
 learned model now completes training and real-bitstream evaluation. At $0.301$~bpp,
 the learned model achieves $27.28$~dB PSNR and 0.9398 MS-SSIM; nearby JPEG2000 at
-$0.295$~bpp achieves $28.40$~dB and 0.9393 MS-SSIM. The learned codec therefore has
-one working operating point, while a full learned-codec rate--distortion curve and
-the planned channel-wise entropy context remain future work.
+$0.295$~bpp achieves $28.40$~dB and 0.9393 MS-SSIM. Linear interpolation of the
+neighboring JPEG2000 points estimates 28.47~dB PSNR and 0.9402 MS-SSIM at the learned
+rate, so the learned point is about 1.19~dB lower in PSNR and slightly lower in
+MS-SSIM. The learned codec therefore has one working operating point. We will
+evaluate a full learned-codec rate--distortion curve in Milestone~3. The planned
+channel-wise context extension is out of scope.
 \end{abstract}
 
 %------------------------------------------------------------------
 \section{Recap}
 \label{sec:recap}
 Satellites and UAVs produce more imagery than their storage, power and downlink budgets
-can carry, so images must be compressed on board at low bitrates. We compare a lightweight
-learned codec, based on the Mean-Scale Hyperprior \texttt{mbt2018\_mean}
+can carry, so images must be compressed on board at low bitrates. We compare a
+depthwise-separable learned codec, based on the Mean-Scale Hyperprior \texttt{mbt2018\_mean}
 \citep{minnen2018joint} in CompressAI \citep{begaint2020compressai}, against JPEG2000,
 which is still the standard codec in many remote-sensing pipelines. The dataset is UC
 Merced Land Use (2{,}100 RGB images, $256\times256$, 21 classes) with the seeded,
@@ -87,7 +90,11 @@ with the same parameters as Milestone~1: \texttt{quality\_mode="rates"} with a
 compression ratio of $24/\text{bpp}$ relative to 24-bit RGB, the irreversible 9/7 wavelet,
 the RGB$\to$YCC colour transform (\texttt{mct=1}), 6 resolution levels and a single
 quality layer. Each image is encoded at each target rate, decoded from memory, and
-compared with the original. The actual bpp is measured from the encoded byte count.
+compared with the original. The actual bpp is measured from encoded byte counts, but
+the byte scopes differ: JPEG2000 counts the complete raw codestream, including its
+headers, while the learned evaluator sums CompressAI's entropy-coded strings and
+excludes external file or transport framing. JP2 container metadata boxes are
+excluded. The two bit counts are therefore not perfectly symmetrical.
 
 \paragraph{Changes since Milestone~1.}
 \begin{itemize}[leftmargin=*]
@@ -138,7 +145,11 @@ coding. Training uses the rate--distortion objective with MSE distortion
 and entropy-model quantiles. The saved experiment uses $N=80$, $M=128$,
 $\lambda=0.01$, batch size 8, seed 42, a main learning rate of $10^{-4}$, an
 auxiliary learning rate of $10^{-3}$, and 100 epochs. The selected checkpoint has
-1.83 million parameters. The corresponding files are
+1.83 million parameters. The analysis/synthesis depthwise kernels are $5\times5$ and
+the pointwise kernels are $1\times1$. Main-network gradients are clipped at norm
+1.0; no learning-rate scheduler is used. Checkpoints are selected by validation loss
+and store the selected epoch. The packaged checkpoint records epoch 100. The
+corresponding files are
 \texttt{checkpoints/lightweight\_mbt2018\_seed42\_100epochs.pth.zip} and
 \texttt{results/lightweight\_100ep/}.
 
@@ -153,9 +164,22 @@ environment results. On CPU with one thread, the 100-epoch model obtained mean
 actual bitrate $0.301$~bpp, PSNR $27.28$~dB (95\% CI $\pm0.49$~dB), and MS-SSIM
 0.9398. Median encode and decode times were 101.8~ms and 293.6~ms per image. These
 measurements confirm that training, checkpoint loading, entropy coding and
-decompression run end to end. At the nearby JPEG2000 rate of $0.295$~bpp, the
-baseline reaches 28.40~dB PSNR; thus this preliminary learned-codec point is about
-1.1~dB lower and substantially slower on the measured CPU setup.
+decompression run end to end. A plausible explanation for the weak PSNR is
+undertraining: 100 epochs over 1,680 training images at batch size 8 amount to about
+21,000 optimizer steps. However, the repository and saved Kaggle notebook snapshot do
+not contain epoch-wise validation-loss output, so the loss trend at epoch 100 cannot
+be checked and undertraining remains a hypothesis. At the nearby JPEG2000 rate of
+$0.295$~bpp, the
+baseline reaches 28.40~dB PSNR and 0.9393 MS-SSIM. Linear interpolation between
+JPEG2000's 0.295 and 0.394~bpp points estimates 28.47~dB and 0.9402 MS-SSIM at
+0.301~bpp. Thus the learned point is about 1.19~dB lower in PSNR and 0.0004 lower in
+MS-SSIM (no matched-rate confidence interval is estimated). Its MS-SSIM-dB mean is
+12.74 (95\% CI $\pm0.26$), computed per image before averaging. Median encode and
+decode times are about 8.7 and 163 times the JPEG2000 median at the nearby measured
+rate. These timings do not establish suitability for edge deployment; the target
+device, peak memory and MAC count have not been measured. The parameter reduction from
+17.5M to 1.83M combines narrower $N,M$ dimensions with the depthwise-separable
+transforms, and this experiment does not isolate their individual effects.
 
 At Milestone~2, the learned codec has one evaluated operating point, from a single
 trained $\lambda$. It therefore does not yet provide a full learned-codec rate--
@@ -167,26 +191,28 @@ matched-rate comparisons, and runtime optimization remain for Milestone~3.
 \label{sec:results}
 
 Table~\ref{tab:prelim} compares the single measured learned-codec point with the
-nearest JPEG2000 point on the same 210-image test split. The rates are close but not
-identical; at these operating points JPEG2000 has higher PSNR, while the learned
-model's MS-SSIM is marginally higher. This is a preliminary one-point comparison,
-not a complete rate--distortion comparison.
+nearest JPEG2000 point on the same 210-image test split. A linear interpolation of
+the JPEG2000 means at 0.301~bpp is also shown; confidence intervals for that
+interpolation are not calculated. This is a preliminary one-point comparison, not a
+complete rate--distortion comparison.
 
 \begin{table}[H]
 \centering
 \small
-\caption{Preliminary comparison on the UC Merced test split (210 images). The
-JPEG2000 point is the nearest measured rate to the learned codec; rates are not
-exactly matched.}
+\caption{Preliminary comparison on the UC Merced test split (210 images). The first
+JPEG2000 row is the nearest measured rate; the interpolated row estimates its metrics
+at the learned model's actual rate. For measured means, $\pm$ denotes the 95\% CI;
+interpolated values have no confidence interval.}
 \label{tab:prelim}
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabularx}{\textwidth}{@{}p{0.18\textwidth}ccccY@{}}
 \toprule
-Method & Actual bpp & PSNR (dB) & MS-SSIM & Notes \\
+Method & Actual bpp & PSNR (dB) & MS-SSIM & MS-SSIM (dB) & Notes \\
 \midrule
-JPEG2000 & 0.295 & 28.40 & 0.9393 & Raw codestream; 1 point shown \\
-Ours (partial) & 0.301 & 27.28 & 0.9398 & $N=80$, $M=128$, $\lambda=0.01$; 100 epochs \\
+JPEG2000 & 0.295 & $28.40\pm0.57$ & $0.9393\pm0.0036$ & $12.57\pm0.26$ & Raw codestream \\
+JPEG2000 (interpolated) & 0.301 & $28.47$ & 0.9402 & 12.64 & Linear interpolation (0.295--0.394~bpp) \\
+Ours (partial) & 0.301 & $27.28\pm0.49$ & $0.9398\pm0.0057$ & $12.74\pm0.26$ & $N=80$, $M=128$, $\lambda=0.01$; 100 epochs \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 \begin{figure}[H]
@@ -195,8 +221,10 @@ Ours (partial) & 0.301 & 27.28 & 0.9398 & $N=80$, $M=128$, $\lambda=0.01$; 100 e
 \caption{Original images and reconstructions from the depthwise-separable learned
 codec for the lowest-, median-, and highest-PSNR images in the 210-image test split.
 The examples were selected by ranking the saved per-image PSNR values; row labels
-report each image's class, filename, PSNR, and actual bitrate. These examples show
-variation across test images and do not replace the full rate--distortion comparison.}
+report each image's class, filename, PSNR, and actual bitrate. The lowest-PSNR example,
+agricultural15.tif (17.36~dB), visibly contains a strong checkerboard pattern in its
+reconstruction; the other rows show blur and loss of fine detail. JPEG2000
+reconstructions are not shown, so this is not a qualitative codec comparison.}
 \label{fig:prelim}
 \end{figure}
 
@@ -207,11 +235,13 @@ doubling the rate from 0.25 to 0.5~bpp gains 2.9~dB, while doubling from 1.5 to 
 gains 5.4~dB over a six-times wider bpp interval. The actual bpp is within 2\% of the
 target at every rate from 0.1~bpp upwards, so the codec's rate control is reliable.
 The 95\% confidence intervals are narrow ($\pm0.53$ to $\pm0.60$~dB PSNR) although the
-spread between images is large (standard deviation 3.9--4.4~dB); most of that spread is
-explained by land-use class (Section~\ref{sec:perclass}).
+spread between images is large (standard deviation 3.9--4.4~dB). The per-class plot
+shows class-level differences, but we have not performed a variance decomposition and
+cannot quantify how much of the image-to-image spread is explained by class.
 
-The numbers are plausible for this setting. They are of the same order as the JPEG2000
-results reported on UC Merced by \citet{wang2025towards}.
+These values are reported as our reproduced baseline. We do not claim numerical
+agreement with \citet{wang2025towards}: their experimental protocol and rate points
+have not been normalized to ours.
 
 \begin{table}[H]
 \centering
@@ -294,8 +324,13 @@ codestream (\texttt{no\_jp2=True}), which contains everything a decoder needs. T
 PSNR at the same target rate by 0.16~dB at 0.25~bpp, 0.10~dB at 0.5~bpp, 0.05~dB at 1~bpp
 and 0.03~dB at 2~bpp, consistent with shifting the curve left by 0.0104~bpp.
 Table~\ref{tab:m1vsm2} compares the two. Milestone~1 used the JP2 format; all Milestone~2
-and later comparisons use the raw codestream. The Milestone~1 files in \texttt{results/}
-are kept unchanged.
+and later JPEG2000 comparisons use the raw codestream. The Milestone~1 files in
+\texttt{results/} are kept unchanged. M1 stated that headers were included; its pilot
+also used JPEG2000 rates matched to each learned operating point, while Section~3.5
+reported fixed target rates. Those are distinct protocols, and the pilot values should
+not be compared directly with the fixed-rate full-split curve without its per-quality
+data and a matched protocol. For M2, JPEG2000 counts raw-codestream headers but the
+learned evaluator counts only entropy strings, as described above.
 
 \begin{table}[H]
 \centering
@@ -318,19 +353,22 @@ the 20-image comparison of pretrained \texttt{mbt2018\_mean} and JPEG2000; that
 pilot was completed for the proposal. The planned stretch goal was to replace the
 analysis/synthesis convolutions with depthwise-separable layers and add channel-wise
 context to the entropy model. The current implementation completes the convolution
-replacement and trains/evaluates the resulting codec end to end, but does not yet
-implement channel-wise context. We narrowed the M2 extension to the depthwise-separable
-model so that its training and real arithmetic-coded round trip could be validated
-before adding another entropy-model component. This is a partial completion of the
-stretch goal, not a change to the dataset or split. The learned model currently has
+replacement and trains/evaluates the resulting codec end to end, but does not implement
+channel-wise context. That planned extension is removed from the remaining project
+scope and will not be presented as an implemented contribution. The M2 extension was
+narrowed to the depthwise-separable model so that its training and real arithmetic-coded
+round trip could be validated. This is a partial completion of the stretch goal, not a
+change to the dataset or split. The learned model currently has
 one measured rate point; producing its full rate--distortion curve is the main M3 task.
 
 %------------------------------------------------------------------
 \section{Updated Work Breakdown \& MVP Status}
 \label{sec:workbreakdown}
-The Milestone~1 minimum viable deliverable has been reached: the proposal records
-completion of the 20-image comparison of pretrained \texttt{mbt2018\_mean} and
-JPEG2000. The additional M2 objective of training the lightweight extension is
+The proposal reports completion of a 20-image comparison of pretrained
+\texttt{mbt2018\_mean} and JPEG2000, but its per-quality measurements and runtime are
+not present in the available M1/M2 report artifacts. We therefore treat that pilot as
+reported, not independently substantiated here; the pretrained pilot results have not
+been reproduced on the 210-image split. The additional M2 objective of training the lightweight extension is
 partially complete: the depthwise-separable model runs through real compression and
 decompression, but it has only one measured rate point and does not yet include
 channel-wise entropy context.
@@ -345,7 +383,7 @@ channel-wise entropy context.
 Milestone & Student A: Mohamed Ahmed & Student B: Ahmed Eid & Student C: Randa Medhat \\
 \midrule
 M2 (completed) & Implemented the full JPEG2000 rate--distortion curve and per-class results. & Implemented and trained the depthwise-separable codec; produced a 100-epoch checkpoint and one real-bitstream test point. & Implemented the evaluation protocol and metrics; the full learned-versus-JPEG2000 curve remains pending additional learned checkpoints. \\
-M3 (planned) & Verify final JPEG2000 results and class-level statistics. & Train additional rate points; complete codec analysis and document architecture/training settings. & Evaluate checkpoints, build matched-rate RD plots and comparison tables, and prepare qualitative examples. \\
+M3 (planned) & Verify final JPEG2000 results and class-level statistics; run a controlled standard-convolution versus depthwise-separable ablation with fixed $N,M$ and training budget. & Train additional rate points; complete codec analysis and document architecture/training settings. & Evaluate checkpoints and pretrained \texttt{mbt2018\_mean} on all 210 test images; build matched-rate RD plots, tables and qualitative examples. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -357,6 +395,9 @@ The Weeks~7--9 priority is to complete the learned codec's rate--distortion curv
 the same 210-image test split and compare it fairly with the raw-codestream JPEG2000
 curve. We will keep the architecture, data split, seed and evaluation protocol fixed
 across rate points; each training run will use a separate checkpoint and results tag.
+The repository provides a top-level \texttt{README.md} and
+\texttt{LatexReport/requirements.txt}; these document the current project setup and
+dependencies, but should be reviewed against the final M3 commands and environment.
 
 \begin{itemize}[leftmargin=*]
   \item \textbf{Week 7 -- Train additional rate points (Ahmed Eid, Student B).}
@@ -366,12 +407,18 @@ across rate points; each training run will use a separate checkpoint and results
   outcome. Keep the current checkpoint as the existing middle-rate point. If time
   permits, profile training and inference on the available CPU/GPU and record the
   device used for each run.
+  Include a controlled ablation comparing depthwise-separable transforms with standard
+  convolutions while holding $N$, $M$, data split, $\lambda$, optimizer and training
+  steps fixed. The channel-wise context extension is out of scope for M3.
   \item \textbf{Week 8 -- Evaluate and fill curve gaps (Ahmed Eid and Randa Medhat,
   Students B and C).} Run every checkpoint through the real compress/decompress
   evaluator on all 210 test images. Collect actual bpp, PSNR, MS-SSIM, encode/decode
   time and per-image results. Plot the learned points with the existing JPEG2000
   curve; if the points leave a large bitrate gap, train an additional $\lambda$
   checkpoint targeted at that region.
+  Also evaluate pretrained \texttt{mbt2018\_mean} on the same 210 test images if its
+  weights are available, and report actual bpp, PSNR, MS-SSIM and runtime on the fixed
+  test split.
   \item \textbf{Week 9 -- Finalize comparison (all students).} Mohamed Ahmed
   (Student A) verifies the JPEG2000 reference curve and per-class results; Ahmed Eid
   (Student B) checks the model checkpoints and documents the final architecture and
