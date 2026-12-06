@@ -171,8 +171,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data_root", default="./UCMerced_LandUse")
     parser.add_argument("--csv_dir", default="./splits")
-    parser.add_argument("--N", type=int, default=80)
-    parser.add_argument("--M", type=int, default=128)
+    parser.add_argument("--N", type=int, default=96)
+    parser.add_argument("--M", type=int, default=160)
     parser.add_argument("--epochs", type=int, default=5)   # 5 = smoke test only
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--lmbda", type=float, default=0.01)
@@ -191,7 +191,7 @@ def main():
             args.ckpt = "./checkpoints/best_lightweight_mbt2018.pth.tar"
         else:
             args.ckpt = (
-                f"./checkpoints/lightweight_mbt2018_seed{args.seed}_{args.epochs}epochs.pth.tar"
+                f"./checkpoints/lightweight_mbt2018_lmbda{args.lmbda}_seed{args.seed}_{args.epochs}epochs.pth.tar"
             )
 
     random.seed(args.seed)
