@@ -135,6 +135,14 @@ def run_eval(args):
     root = Path(args.root)
     classes = sorted({c for _, c in items})
     msssim = make_msssim()
+    ckpts = args.ckpts
+    if not ckpts:
+        ckpts = sorted(Path(args.checkpoint_dir).glob("*.pth.zip"))
+        if not ckpts:
+            ckpts = sorted(Path(args.checkpoint_dir).glob("*.pth.tar"))
+    if not ckpts:
+        raise FileNotFoundError(f"No checkpoints found in {args.checkpoint_dir}; pass them with --ckpts")
+    args.ckpts = [str(p) for p in ckpts]
     print(f"Test images: {len(items)} | classes: {len(classes)} | "
           f"device: {device} | threads: {args.threads} | checkpoints: {len(args.ckpts)}")
 
@@ -154,14 +162,17 @@ def run_eval(args):
         # Warm-up on the first image (not measured) so the first timing is not inflated.
         codec_roundtrip(model, images[0][0], device)
 
-        for a, cls, rel in images:
+        for image_i, (a, cls, rel) in enumerate(images, start=1):
             rec, bpp, t_enc, t_dec = codec_roundtrip(model, a, device)
             ms = msssim(a, rec)
             rows.append(dict(path=rel, **{"class": cls}, lmbda=lmbda, ckpt=Path(ckpt_path).name,
                              bpp=bpp, psnr=psnr(a, rec), msssim=ms, msssim_db=msssim_db(ms),
                              enc_ms=1e3 * t_enc, dec_ms=1e3 * t_dec))
+            if image_i % 10 == 0 or image_i == len(images):
+                print(f"    checkpoint {ci + 1}/{len(args.ckpts)}: "
+                      f"image {image_i}/{len(images)}", flush=True)
         print(f"  checkpoint {ci + 1}/{len(args.ckpts)} done "
-              f"(lambda={lmbda}, params={n_params / 1e6:.3f}M)")
+              f"(lambda={lmbda}, params={n_params / 1e6:.3f}M)", flush=True)
 
     df = pd.DataFrame(rows)
     df.to_csv(out / f"{args.tag}_per_image.csv", index=False)
@@ -182,6 +193,26 @@ def run_eval(args):
              .sort_values("actual_bpp"))
     agg.to_csv(out / f"{args.tag}_table.csv", index=False)
 
+    # Save both standard RD views with 95% confidence intervals.
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(1, 2, figsize=(8, 3.5))
+    for ax, metric, ci, ylabel in (
+        (axes[0], "psnr_db", "psnr_ci95", "PSNR [dB]"),
+        (axes[1], "msssim_db", "msssim_db_ci95", "MS-SSIM [dB]"),
+    ):
+        ax.errorbar(agg["actual_bpp"], agg[metric], yerr=agg[ci], fmt="o-",
+                    capsize=3, linewidth=1.5, markersize=5)
+        ax.set_xlabel("Bit-rate [bpp]")
+        ax.set_ylabel(ylabel)
+        ax.grid(True, alpha=0.3)
+    fig.suptitle(f"Lightweight codec RD curve (test images n={len(items)})")
+    fig.tight_layout()
+    rd_path = out / f"{args.tag}_rd.png"
+    fig.savefig(rd_path, dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
     per_class = (df.groupby(["class", "lmbda", "ckpt"])
                    .agg(actual_bpp=("bpp", "mean"), psnr_db=("psnr", "mean"),
                         psnr_std=("psnr", "std"), msssim_db=("msssim_db", "mean"),
@@ -200,6 +231,7 @@ def run_eval(args):
     print("\nLightweight codec (mean over test set)")
     print(agg.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
     print("\nSaved to", out)
+    print("RD figure:", rd_path)
 
 
 def main():
@@ -207,8 +239,10 @@ def main():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--root", required=True, help="folder with <class>/<image> subfolders")
     p.add_argument("--split", default="splits/test.csv")
-    p.add_argument("--ckpts", nargs="+", required=True,
-                   help="one or more checkpoints (one per lambda -> one RD point each)")
+    p.add_argument("--ckpts", nargs="+", default=None,
+                   help="checkpoints (default: discover .pth.zip/.pth.tar in --checkpoint-dir)")
+    p.add_argument("--checkpoint-dir", default="checkpoints",
+                   help="directory scanned when --ckpts is omitted")
     p.add_argument("--out", default="results")
     p.add_argument("--tag", default="lightweight")
     p.add_argument("--device", default="cpu",

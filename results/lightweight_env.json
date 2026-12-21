@@ -1,0 +1,83 @@
+{
+  "python": "3.12.7",
+  "torch": "2.15.0+cpu",
+  "numpy": "1.26.4",
+  "device": "cpu",
+  "threads": 1,
+  "models": [
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.00061_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.00061,
+      "epoch": 195,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    },
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.0031_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.0031,
+      "epoch": 200,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    },
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.05_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.05,
+      "epoch": 200,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    },
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.07997_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.07997,
+      "epoch": 200,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    },
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.1887_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.1887,
+      "epoch": 200,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    },
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.1902_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.1902,
+      "epoch": 200,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    },
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.3511_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.3511,
+      "epoch": 200,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    },
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_N192_M320_lmbda0.8317_seed42_200epochs.pth.zip",
+      "N": 192,
+      "M": 320,
+      "lmbda": 0.8317,
+      "epoch": 200,
+      "params": 11084337,
+      "ckpt_file_mb": 133.13
+    }
+  ],
+  "timing": "enc_ms/dec_ms = per-image median wall time of model.compress / model.decompress (includes arithmetic coding), Intel64 Family 6 Model 94 Stepping 3, GenuineIntel",
+  "split": "splits/test.csv"
+}
