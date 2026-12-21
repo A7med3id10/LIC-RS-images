@@ -13,8 +13,8 @@ Outputs (in --out, default results/), file names use --tag (default "lightweight
     <tag>_env.json        versions, parameter counts, settings
 
 Usage
-    python eval_lightweight.py --root UCMerced_LandUse --ckpts checkpoints/best_lightweight_mbt2018.pth.tar
-    python eval_lightweight.py --root UCMerced_LandUse --ckpts ckpt_l0018.pth.tar ckpt_l0067.pth.tar ckpt_l025.pth.tar
+    py -3.12 eval_lightweight.py --root UCMerced_LandUse --ckpts checkpoints/best_lightweight_mbt2018.pth.tar
+    py -3.12 eval_lightweight.py --root UCMerced_LandUse --ckpts lightweight_mbt2018_N192_M320_lmbda0.05_seed42_200epochs.pth.zip 
 
 Several checkpoints (one per lambda) give several points on the RD curve.
 """
