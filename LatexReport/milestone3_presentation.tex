@@ -1,0 +1,138 @@
+\documentclass[aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\title{Remote-Sensing Image Compression for Edge Devices}
+\subtitle{Milestone 3: Rate--Distortion Evaluation}
+\author[A9 Team]{Mohamed Ahmed \and Ahmed Eid \and Randa Medhat}
+\institute[CSE681]{CSE681 -- Digital Image Processing}
+\date{December 2026}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Problem and objective}
+  \begin{itemize}
+    \item Remote-sensing systems face storage and downlink limits.
+    \item Compression must reduce bits while preserving scene structure.
+    \item We compare JPEG2000 with a depthwise-separable Mean-Scale Hyperprior.
+    \item The target is a reproducible RD curve and a measured transform-complexity comparison.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Dataset and evaluation protocol}
+  \begin{itemize}
+    \item UC Merced Land Use: 2,100 RGB images, $256\times256$, 21 classes.
+    \item Fixed class-stratified split, seed 42: 1,680 train / 210 validation / 210 test.
+    \item Eight learned checkpoints, $N=192$, $M=320$, one training seed; varying $\lambda$.
+    \item Actual entropy-coded bpp, RGB PSNR, MS-SSIM and CPU encode/decode time.
+    \item JPEG2000 uses OpenJPEG raw codestreams; learned rate counts entropy strings.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Learned codec}
+  \centering
+  \includegraphics[width=0.94\linewidth]{figures/architecture.png}
+  \vspace{-0.4em}
+  \small The analysis and synthesis transforms use depthwise spatial and pointwise convolutions; hyperprior and entropy model are inherited.
+\end{frame}
+
+\begin{frame}{Rate--distortion curve}
+  \centering
+  \includegraphics[width=0.96\linewidth]{../results/lightweight_rd.png}
+  \vspace{-0.4em}
+  \small Eight measured points span 0.076--3.008 bpp; bars show 95\% CIs over 210 test images.
+\end{frame}
+
+\begin{frame}{JPEG2000 comparison}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+      \textbf{At 0.795 bpp}
+      \begin{itemize}
+        \item JPEG2000 (interpolated): 32.83 dB PSNR, 0.9769 MS-SSIM.
+        \item Learned ($\lambda=0.05$): 31.48 dB, 0.9807 MS-SSIM.
+        \item Learned CPU time: 432 ms encode / 800 ms decode.
+        \item JPEG2000: 11.9 ms / 2.4 ms.
+      \end{itemize}
+    \column{0.48\textwidth}
+      \textbf{Curve-level BD-rate}
+      \begin{itemize}
+        \item PSNR: $-7.34\%$.
+        \item MS-SSIM dB: $-24.32\%$.
+        \item Cubic fit; common quality interval only, no extrapolation.
+      \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Per-class result at $\lambda=0.05$}
+  \small
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Class & Learned bpp & Learned PSNR & JPEG2000 PSNR* \\
+    \midrule
+    Storage tanks & 0.755 & 31.35 & 34.52 \\
+    Parking lot & 1.066 & 26.88 & 29.44 \\
+    Agricultural & 0.770 & 30.95 & 32.99 \\
+    Overpass & 0.815 & 31.36 & 33.38 \\
+    Harbor & 0.912 & 30.44 & 32.42 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.7em}
+  \footnotesize *JPEG2000 PSNR is interpolated at each class's learned mean bpp; 10 images per class.
+\end{frame}
+
+\begin{frame}{Transform-complexity ablation}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Transform design & $g_a,g_s$ params & Total params* & $g_a,g_s$ MACs/image \\
+    \midrule
+    Standard convolution & 6.79 M & 17.56 M & 10.70 G \\
+    Depthwise-separable & 0.31 M & 11.08 M & 1.20 G \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{0.8em}
+  \begin{itemize}
+    \item Analytical 256$\times$256 transform estimate: 8.9$\times$ fewer MACs.
+    \item A matched standard-convolution training/evaluation run is still needed for quality comparison.
+  \end{itemize}
+  \vfill
+  \scriptsize *Standard-model total is estimated by replacing only $g_a,g_s$ parameters.
+\end{frame}
+
+\begin{frame}{Qualitative examples and limitations}
+  \begin{columns}[T]
+    \column{0.57\textwidth}
+      \includegraphics[width=\linewidth,height=0.58\textheight,keepaspectratio]{figures/preliminary_result.png}
+    \column{0.40\textwidth}
+      \begin{itemize}
+        \item Examples are from the earlier 100-epoch checkpoint, not the eight-point sweep.
+        \item Checkerboard artifacts in the agricultural reconstruction.
+        \item Fine detail is smoothed in the residential and golf-course examples.
+        \item CPU timing is not an edge-device benchmark; one training seed only.
+      \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Five-minute demo and conclusion}
+  \footnotesize
+  \begin{enumerate}
+    \item Show the checkpoint and selected image.
+    \item Run one real compress/decompress round trip:
+\begin{verbatim}
+python demo_codec.py --ckpt checkpoints/<lambda-checkpoint>.pth.zip \
+  --image UCMerced_LandUse/agricultural/agricultural15.tif
+\end{verbatim}
+    \item Open the saved reconstruction and JSON metrics, then show the RD CSV/plot.
+  \end{enumerate}
+  \vfill
+  \textbf{Takeaway:} eight learned operating points are available, but current CPU runtime is far above JPEG2000 and the standard-convolution quality control remains to be run.
+\end{frame}
+
+\end{document}

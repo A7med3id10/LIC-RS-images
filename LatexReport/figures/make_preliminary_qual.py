@@ -1,4 +1,4 @@
-"""Create original/reconstruction examples for the Milestone 2 report.
+"""Create qualitative examples for one learned-checkpoint operating point.
 
 Run from the repository root in the Kaggle environment after making the project
 files, checkpoint, test split, and UC Merced images available there:
@@ -6,8 +6,8 @@ files, checkpoint, test split, and UC Merced images available there:
     python LatexReport/figures/make_preliminary_qual.py \
         --root /kaggle/input/.../UCMerced_LandUse
 
-The script selects the lowest-, median-, and highest-PSNR test images from the saved
-100-epoch evaluation CSV and writes LatexReport/figures/preliminary_result.png.
+The script selects the lowest-, median-, and highest-PSNR test images for the
+requested lambda and writes LatexReport/figures/qualitative_l005_latest.png.
 """
 
 import argparse
@@ -33,22 +33,26 @@ def main():
     parser.add_argument("--root", required=True,
                         help="UC Merced image root containing class/image files")
     parser.add_argument(
-        "--csv", default=str(REPO_ROOT / "results/lightweight_100ep/"
-                             "lightweight_100ep_per_image.csv"),
+        "--csv", default=str(REPO_ROOT / "results/lightweight_per_image.csv"),
         help="per-image evaluation CSV used to choose low/median/high PSNR examples")
     parser.add_argument(
         "--checkpoint", default=str(REPO_ROOT / "checkpoints/"
-                                     "lightweight_mbt2018_seed42_100epochs.pth.zip"))
+                                     "lightweight_mbt2018_N192_M320_lmbda0.05_seed42_200epochs.pth.zip"))
     parser.add_argument(
         "--output", default=str(REPO_ROOT / "LatexReport/figures/"
-                                 "preliminary_result.png"))
+                                 "qualitative_l005_latest.png"))
+    parser.add_argument("--lmbda", type=float, default=0.05,
+                        help="select rows for this learned operating point")
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda"))
     args = parser.parse_args()
 
     device = torch.device("cuda" if args.device == "auto" and torch.cuda.is_available()
                           else "cpu" if args.device == "auto" else args.device)
     with open(args.csv, newline="", encoding="utf-8-sig") as fh:
-        rows = sorted(csv.DictReader(fh), key=lambda row: float(row["psnr"]))
+        rows = list(csv.DictReader(fh))
+    if rows and "lmbda" in rows[0]:
+        rows = [row for row in rows if abs(float(row["lmbda"]) - args.lmbda) < 1e-12]
+    rows = sorted(rows, key=lambda row: float(row["psnr"]))
     if len(rows) < 3:
         raise ValueError("At least three per-image evaluation rows are required.")
     selected = [rows[0], rows[len(rows) // 2], rows[-1]]
@@ -66,7 +70,8 @@ def main():
     axes[0, 1].set_title("Learned codec reconstruction")
 
     for i, row in enumerate(selected):
-        original = np.asarray(Image.open(image_root / row["path"]).convert("RGB"))
+        original = np.array(Image.open(image_root / row["path"]).convert("RGB"),
+                            dtype=np.uint8, copy=True)
         reconstruction, actual_bpp, _, _ = codec_roundtrip(model, original, device)
         axes[i, 0].imshow(original)
         axes[i, 1].imshow(reconstruction)

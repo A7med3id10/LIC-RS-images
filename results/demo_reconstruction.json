@@ -1,0 +1,17 @@
+{
+  "checkpoint": "checkpoints/lightweight_mbt2018_N192_M320_lmbda0.05_seed42_200epochs.pth.zip",
+  "model_type": "depthwise",
+  "lambda": 0.05,
+  "image": "UCMerced_LandUse/agricultural/agricultural15.tif",
+  "device": "cpu",
+  "shape": [
+    256,
+    256,
+    3
+  ],
+  "actual_bpp": 1.0390625,
+  "psnr_db": 20.941206670795243,
+  "encode_ms": 299.80500000237953,
+  "decode_ms": 477.50490000180434,
+  "reconstruction": "results\\demo_reconstruction.png"
+}

@@ -12,7 +12,15 @@ import torchvision.transforms as transforms
 from torch.utils.data import DataLoader
 from compressai.losses import RateDistortionLoss
 
-from para import LightweightMBT2018Mean
+from para import LightweightMBT2018Mean, StandardMBT2018Mean
+
+
+def build_model(model_type, N, M):
+    if model_type == "standard":
+        return StandardMBT2018Mean(N=N, M=M)
+    if model_type == "depthwise":
+        return LightweightMBT2018Mean(N=N, M=M)
+    raise ValueError(f"Unknown model type: {model_type}")
 from data_set import UCMercedDataset
 
 
@@ -173,6 +181,8 @@ def main():
     parser.add_argument("--csv_dir", default="./splits")
     parser.add_argument("--N", type=int, default=96)
     parser.add_argument("--M", type=int, default=160)
+    parser.add_argument("--model", choices=("depthwise", "standard"), default="depthwise",
+                        help="depthwise-separable model or matched standard-convolution control")
     parser.add_argument("--epochs", type=int, default=5)   # 5 = smoke test only
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--lmbda", type=float, default=0.01)
@@ -191,7 +201,8 @@ def main():
             args.ckpt = "./checkpoints/best_lightweight_mbt2018.pth.tar"
         else:
             args.ckpt = (
-                f"./checkpoints/lightweight_mbt2018_lmbda{args.lmbda}_seed{args.seed}_{args.epochs}epochs.pth.tar"
+                f"./checkpoints/{args.model}_mbt2018_N{args.N}_M{args.M}_"
+                f"lmbda{args.lmbda}_seed{args.seed}_{args.epochs}epochs.pth.tar"
             )
 
     random.seed(args.seed)
@@ -205,7 +216,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"=== Starting Pipeline on {device} ===")
 
-    model = LightweightMBT2018Mean(N=args.N, M=args.M).to(device)
+    model = build_model(args.model, N=args.N, M=args.M).to(device)
     print_param_breakdown(model)
 
     if not args.eval_only:
@@ -245,6 +256,7 @@ def main():
                     "epoch": epoch + 1,
                     "N": args.N,
                     "M": args.M,
+                    "model_type": args.model,
                     "lmbda": args.lmbda,
                     "seed": args.seed,
                     "state_dict": model.state_dict(),
@@ -257,7 +269,7 @@ def main():
     # ---- Real test evaluation using the best checkpoint ----
     print("\n=== Real test evaluation (compress / decompress) ===")
     ckpt = torch.load(args.ckpt, map_location=device)
-    model = LightweightMBT2018Mean(N=ckpt["N"], M=ckpt["M"]).to(device)
+    model = build_model(ckpt.get("model_type", args.model), N=ckpt["N"], M=ckpt["M"]).to(device)
     model.load_state_dict(ckpt["state_dict"])
 
     bpp, psnr = test_real(model, os.path.join(args.csv_dir, "test.csv"),

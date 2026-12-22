@@ -31,7 +31,7 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from para import LightweightMBT2018Mean
+from para import LightweightMBT2018Mean, StandardMBT2018Mean
 
 
 # --------------------------------------------------------------------------- #
@@ -111,9 +111,11 @@ def codec_roundtrip(model, a: np.ndarray, device):
     return rec_np, bpp, t_enc, t_dec
 
 
-def load_model(ckpt_path, device):
+def load_model(ckpt_path, device, model_type="depthwise"):
     ckpt = torch.load(ckpt_path, map_location=device)
-    model = LightweightMBT2018Mean(N=ckpt["N"], M=ckpt["M"]).to(device)
+    model_type = ckpt.get("model_type", model_type)
+    model_class = StandardMBT2018Mean if model_type == "standard" else LightweightMBT2018Mean
+    model = model_class(N=ckpt["N"], M=ckpt["M"]).to(device)
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
     model.update(force=True)  # build CDF tables for the arithmetic coder
@@ -151,10 +153,11 @@ def run_eval(args):
 
     rows, model_info = [], []
     for ci, ckpt_path in enumerate(args.ckpts):
-        model, ckpt = load_model(ckpt_path, device)
+        model, ckpt = load_model(ckpt_path, device, args.model)
         lmbda = ckpt.get("lmbda", float("nan"))
         n_params = sum(p.numel() for p in model.parameters())
-        model_info.append({"ckpt": str(ckpt_path), "N": ckpt["N"], "M": ckpt["M"],
+        model_info.append({"ckpt": str(ckpt_path), "model_type": ckpt.get("model_type", args.model),
+                           "N": ckpt["N"], "M": ckpt["M"],
                            "lmbda": lmbda, "epoch": ckpt.get("epoch"),
                            "params": n_params,
                            "ckpt_file_mb": round(Path(ckpt_path).stat().st_size / 1e6, 2)})
@@ -243,6 +246,8 @@ def main():
                    help="checkpoints (default: discover .pth.zip/.pth.tar in --checkpoint-dir)")
     p.add_argument("--checkpoint-dir", default="checkpoints",
                    help="directory scanned when --ckpts is omitted")
+    p.add_argument("--model", choices=("depthwise", "standard"), default="depthwise",
+                   help="architecture for checkpoints without a model_type field")
     p.add_argument("--out", default="results")
     p.add_argument("--tag", default="lightweight")
     p.add_argument("--device", default="cpu",
