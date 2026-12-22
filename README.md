@@ -38,6 +38,20 @@ The following results are reported for the UC Merced test split (210 images). Va
 | 1.50 | 1.490 | 36.44 | 0.9894 | 20.58 |
 | 2.00 | 1.989 | 38.50 | 0.9931 | 22.56 |
 
+## 🗺️ Final JPEG2000 Numbers per Land-Use Class (Milestone 3)
+
+`final_jp2k_tables.py` turns the per-image results of the full JPEG2000 run (17 rates, 0.05–3 bpp, raw codestream) into the final per-class baseline. It re-encodes nothing. Each image's RD curve is interpolated to exact anchor rates (matched bpp), and per-class means get Student-t 95% confidence intervals (n = 10 per class).
+
+```bash
+python eval_jp2k.py eval --root UCMerced_LandUse/Images --full --out results/jp2k_rd   # M2 run (deterministic)
+python final_jp2k_tables.py --root UCMerced_LandUse/Images                             # -> results/jp2k_final/
+python final_jp2k_tables.py --codec "Ours=results/ours/per_image.csv"                  # per-class dPSNR + BD-rate vs JPEG2000
+```
+
+The `--codec` CSV needs one row per (image, operating point) with columns `path`, `bpp`, `psnr`, a column naming the operating point (`quality`, `lambda`, `target` or `target_bpp`), and optionally `msssim_db`.
+
+Headline results (test split, 210 images): **30.63 ± 0.58 dB at 0.5 bpp**. The hardest class (parking lot, 25.0 dB) and the easiest (beach, 38.0 dB) differ by about 13 dB at every rate. Parking lot needs 1.15 bpp to reach 30 dB, while beach needs 0.06 bpp. Class explains 43–59% of the PSNR variance at low rates, and image spatial activity predicts PSNR with Spearman ρ = −0.91 at 0.5 bpp. The full table is in [`results/jp2k_final/jp2k_final_table.md`](results/jp2k_final/jp2k_final_table.md).
+
 ## 📌 Current scope and caveats
 
 The proposal reports a pilot comparison on 20 images and treats that as the minimum viable baseline result; expanding to 100 images and implementing the lightweight codec modifications are planned work. The evaluation script expects the dataset locally and downloads pretrained CompressAI model weights as needed. Its results are a baseline comparison, not evidence that the planned custom architecture has been implemented or evaluated.
