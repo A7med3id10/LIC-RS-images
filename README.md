@@ -1,89 +1,122 @@
-<div align="center">
-  <img src="img/compression-banner.webp" alt="Satellite codec" width="800">
+﻿<div align="center">
+  <img src="img/compression-banner.webp" alt="Learned image compression for remote sensing" width="800">
   <br>
-  <sub><i>Learned image compression for remote sensing</i></sub>
+  <sub>Learned image compression for remote-sensing images</sub>
 </div>
 
-# Learned Image Compression for Remote-Sensing Images
+# Lightweight Learned Compression for UC Merced Images
 
-This project studies low-bitrate compression of UC Merced aerial images for storage- and bandwidth-constrained remote-sensing systems. Milestone 2 completes a JPEG2000 rate-distortion baseline on the full test split and trains and evaluates a depthwise-separable learned codec through real entropy-coded bitstreams.
+This repository implements and evaluates a depthwise-separable version of the CompressAI Mean-Scale Hyperprior for RGB aerial images. The project compares its real entropy-coded rate-distortion (RD) curve with a JPEG2000 baseline and the pretrained CompressAI `mbt2018-mean` model. Evaluation uses the UC Merced Land Use test split.
 
-## Dataset and evaluation
+## Current project status
 
-- **Dataset:** [UC Merced Land Use](http://weegee.vision.ucmerced.edu/datasets/landuse.html), 2,100 RGB images at 256 × 256 across 21 classes.
-- **Split:** Seeded, class-stratified 80/10/10 split (seed 42), with 210 test images and 10 images per class. The split CSVs are in `splits/`.
-- **Metrics:** Actual bits per pixel (bpp), RGB PSNR, MS-SSIM, and MS-SSIM in dB (`−10 log10(1 − MS-SSIM)`). Reported means are over test images; confidence intervals are 95% confidence intervals of the mean.
-- **Rate accounting:** JPEG2000 bpp uses the complete raw codestream, including its headers. Learned-codec bpp sums CompressAI's entropy-coded strings and excludes external file or transport framing, so the byte scopes are not perfectly symmetric.
+- The JPEG2000 baseline is evaluated at 17 target rates on all 210 test images.
+- Our depthwise model has eight evaluated checkpoints, all with `N=192`, `M=320`, seed 42, and a nominal 200-epoch budget. The `lambda=0.00061` checkpoint records epoch 195; the other seven record epoch 200.
+- Pretrained MBT2018-mean is evaluated at qualities 1–8 on the same 210 images. Its weights are downloaded by CompressAI when needed.
+- The real-bitstream demo, per-image/per-class outputs, comparison plots, and final report source are included in the repository. See [M3 report source](LatexReport/milestone3.tex).
+- A trained standard-convolution control has **not** been evaluated. The analytical parameter/MAC comparison is a compute analysis, not a measured RD-quality ablation.
 
-The UC Merced image files are not included. The project proposal notes that a Kaggle mirror declares CC0, but this may not establish redistribution rights for every upstream image.
+## Dataset and protocol
 
-## JPEG2000 baseline
+The dataset is [UC Merced Land Use](http://weegee.vision.ucmerced.edu/datasets/landuse.html): 2,100 RGB images at 256 × 256 pixels in 21 classes. `splits/train.csv`, `splits/val.csv`, and `splits/test.csv` hold a class-stratified 80/10/10 split generated with seed 42: 1,680 train, 210 validation, and 210 test images (10 test images per class). The split files are versioned; the image dataset itself is not included.
 
-JPEG2000 uses OpenJPEG 2.5.4 through Pillow, with the irreversible 9/7 wavelet, RGB-to-YCC transform, six resolution levels, and one quality layer. Milestone 2 evaluates 17 target rates on all 210 test images using raw codestreams. Means and 95% confidence intervals are shown below; times are median encode/decode milliseconds per image on one CPU thread.
+All headline RD metrics are computed on the same test split. We report actual bits per pixel (bpp), RGB PSNR, and MS-SSIM; MS-SSIM dB means `-10 log10(1 - MS-SSIM)`. The learned codec rate counts its entropy-coded latent strings. JPEG2000 rate counts the complete raw `.j2k` codestream, including codestream headers. Those byte scopes do not include the same external file framing. Results and timing measurements are specific to the documented implementation and test machine.
 
-| Target bpp | Actual bpp | PSNR (dB) | MS-SSIM | MS-SSIM (dB) | Encode / decode (ms) |
-|---:|---:|---:|---:|---:|---:|
-| 0.05 | 0.050 | 22.00 ± 0.53 | 0.7196 | 5.81 ± 0.23 | 11.6 / 1.5 |
-| 0.10 | 0.100 | 24.42 ± 0.55 | 0.8431 | 8.36 ± 0.23 | 11.7 / 1.6 |
-| 0.15 | 0.148 | 25.82 ± 0.55 | 0.8880 | 9.85 ± 0.24 | 12.1 / 1.7 |
-| 0.20 | 0.197 | 26.85 ± 0.56 | 0.9125 | 10.94 ± 0.24 | 12.1 / 1.7 |
-| 0.25 | 0.246 | 27.68 ± 0.56 | 0.9283 | 11.82 ± 0.25 | 12.0 / 1.8 |
-| 0.30 | 0.295 | 28.40 ± 0.57 | 0.9393 | 12.57 ± 0.26 | 11.7 / 1.8 |
-| 0.40 | 0.394 | 29.61 ± 0.57 | 0.9534 | 13.78 ± 0.28 | 11.6 / 1.9 |
-| 0.50 | 0.493 | 30.58 ± 0.58 | 0.9622 | 14.73 ± 0.29 | 11.9 / 2.1 |
-| 0.60 | 0.592 | 31.40 ± 0.58 | 0.9686 | 15.59 ± 0.30 | 12.0 / 2.2 |
-| 0.75 | 0.743 | 32.51 ± 0.59 | 0.9755 | 16.71 ± 0.32 | 11.7 / 2.4 |
-| 1.00 | 0.991 | 34.02 ± 0.59 | 0.9822 | 18.19 ± 0.34 | 12.5 / 2.7 |
-| 1.25 | 1.240 | 35.32 ± 0.59 | 0.9866 | 19.49 ± 0.36 | 14.8 / 4.2 |
-| 1.50 | 1.490 | 36.48 ± 0.59 | 0.9895 | 20.61 ± 0.38 | 15.1 / 4.6 |
-| 1.75 | 1.740 | 37.56 ± 0.59 | 0.9916 | 21.67 ± 0.40 | 16.6 / 5.6 |
-| 2.00 | 1.988 | 38.53 ± 0.59 | 0.9931 | 22.60 ± 0.41 | 15.2 / 5.4 |
-| 2.50 | 2.488 | 40.32 ± 0.60 | 0.9953 | 24.36 ± 0.44 | 14.8 / 6.0 |
-| 3.00 | 2.983 | 41.88 ± 0.60 | 0.9966 | 25.89 ± 0.46 | 14.7 / 6.7 |
+## Main results
 
-The baseline curve rises from 22.00 dB at 0.05 bpp to 41.88 dB at 2.983 bpp. Per-class results and plots are available under `results/jp2k_rd/`.
+### Our learned model
 
-Run the baseline and plot its curve (with the UC Merced images available locally):
+The architecture changes the analysis and synthesis transforms (`g_a` and `g_s`) to depthwise spatial convolution followed by pointwise 1 × 1 convolution. GDN and inverse GDN, the hyperprior, and the entropy model are retained from the Mean-Scale Hyperprior implementation. The eight actual-rate points below form the learned RD curve. PSNR/MS-SSIM-dB confidence intervals are 95% intervals over test images, not across independent training runs (only one seed is available).
 
-```bash
-python eval_jp2k.py eval --root UCMerced_LandUse/Images --full --out results/jp2k_rd
-python plot_rd.py --results results/jp2k_rd
-```
-
-The default JPEG2000 output is a raw `.j2k` codestream. Use `--container jp2` to reproduce the JP2-container accounting from Milestone 1; the existing Milestone 1 results are retained separately.
-
-## Depthwise-separable learned codec
-
-`para.py` implements `LightweightMBT2018Mean`, based on CompressAI's Mean-Scale Hyperprior (`mbt2018_mean`). Its analysis and synthesis transforms replace spatial convolutions with depthwise spatial and 1 × 1 pointwise convolutions; GDN and inverse GDN are retained. The hyperprior and entropy model use the inherited CompressAI components. The planned channel-wise context extension is out of scope.
-
-The saved experiment uses N = 80, M = 128, λ = 0.01, seed 42, batch size 8, and 100 epochs, with a checkpoint containing 1.83 million parameters. The selected checkpoint is `checkpoints/lightweight_mbt2018_seed42_100epochs.pth.zip`. Training ran on Kaggle, but the checkpoint does not record the accelerator, so no GPU model is specified.
-
-On the 210-image test set, the model's one measured operating point is:
-
-| Actual bpp | PSNR (dB) | MS-SSIM | MS-SSIM (dB) | Encode / decode (ms) |
+| Lambda | Actual bpp | PSNR (dB) | MS-SSIM | MS-SSIM (dB) |
 |---:|---:|---:|---:|---:|
-| 0.301 | 27.28 ± 0.49 | 0.9398 ± 0.0057 | 12.74 ± 0.26 | 101.8 / 293.6 |
+| 0.00061 | 0.076 | 24.94 ± 0.41 | 0.8672 | 9.23 ± 0.25 |
+| 0.0031 | 0.215 | 28.01 ± 0.42 | 0.9443 | 12.91 ± 0.24 |
+| 0.05 | 0.795 | 31.48 ± 0.51 | 0.9807 | 17.64 ± 0.28 |
+| 0.07997 | 1.031 | 31.88 ± 0.51 | 0.9829 | 18.21 ± 0.29 |
+| 0.1902 | 1.472 | 32.07 ± 0.54 | 0.9845 | 18.79 ± 0.32 |
+| 0.1887 | 1.497 | 32.09 ± 0.54 | 0.9846 | 18.79 ± 0.31 |
+| 0.3511 | 2.051 | 32.23 ± 0.55 | 0.9852 | 19.01 ± 0.33 |
+| 0.8317 | 3.008 | 32.52 ± 0.56 | 0.9866 | 19.53 ± 0.35 |
 
-At the nearby JPEG2000 point of 0.295 bpp, PSNR is 28.40 dB and MS-SSIM is 0.9393. Linear interpolation of JPEG2000 at 0.301 bpp estimates 28.47 dB and 0.9402 MS-SSIM. This preliminary single-point comparison puts the learned result about 1.19 dB lower in PSNR and 0.0004 lower in MS-SSIM; no confidence interval was calculated for the interpolated values. The learned encode and decode medians are about 8.7 and 163 times the nearby JPEG2000 medians in this CPU evaluation. These timings do not establish edge-device suitability; target-device runtime, peak memory, and MAC count have not been measured.
+The point order is shown by actual bpp. PSNR gains flatten at the high-rate end. The full machine-readable table is [`results/lightweight_table.csv`](results/lightweight_table.csv), with per-image and per-class data beside it.
 
-Evaluation output, including per-image and per-class metrics and environment details, is under `results/lightweight_100ep/`. The current result demonstrates an end-to-end real-bitstream round trip, not a full learned-codec rate-distortion curve. The reason for its lower PSNR is not established; undertraining is one hypothesis, but epoch-wise validation-loss output is unavailable.
+### Baselines and interpretation
 
-## Reproduce learned-codec evaluation
+JPEG2000 uses Pillow/OpenJPEG 2.5.4, irreversible 9/7 wavelet, RGB-to-YCC transform, six resolution levels, one quality layer, and raw codestream output. The pretrained MBT2018-mean sweep uses quality levels 1–8. Since both baseline sweeps were run over the same test images, the plotted PSNR curves can be compared over their overlapping actual-bpp range. MBT is a pretrained external reference, not a controlled same-data/same-training ablation.
 
-With the dataset and Python dependencies installed, evaluate the saved checkpoint on the test split:
+At our `lambda=0.05` operating point (0.7945 bpp), linear interpolation between neighboring measured baseline rates gives:
+
+| Method | PSNR (dB) | MS-SSIM | MS-SSIM (dB) |
+|---|---:|---:|---:|
+| Ours, `lambda=0.05` | 31.48 ± 0.51 | 0.9807 | 17.64 ± 0.28 |
+| JPEG2000, interpolated | 32.83 | 0.9769 | 16.71 |
+| Pretrained MBT2018-mean, interpolated | 34.18 | not exported by the MBT sweep | 18.79 |
+
+The interpolation values have no confidence intervals. The learned model is below JPEG2000 and pretrained MBT in PSNR at this rate, while its MS-SSIM is slightly above JPEG2000. This point does not imply that one method dominates across the whole curve. The cubic-fit BD-rate summary against JPEG2000 over common quality ranges is −7.34% for PSNR and −24.32% for MS-SSIM dB; these are curve-integrated summaries, not pointwise wins. See [`results/m3_supplementary/bd_rate.csv`](results/m3_supplementary/bd_rate.csv) and inspect the curves alongside them.
+
+**Limitations:** the eight learned checkpoints use one training seed; there is no trained standard-convolution control, so the effect of the depthwise design on RD quality has not been isolated experimentally. The analytical transform-only MAC estimate is about 8.9× lower for depthwise transforms, but it excludes GDN, hyperprior, entropy coding, and boundary effects. CPU timing is relatively slow (for `lambda=0.05`, median 432 ms encode and 800 ms decode per image in the recorded evaluation) and does not establish suitability for an edge device. Per-class and per-image variation is substantial. These limits are discussed in the report rather than presented as proven advantages.
+
+### Figures and saved outputs
+
+- [`results/rd_comparison.png`](results/rd_comparison.png) and `.pdf`: RD comparison.
+- [`results/lightweight_table.csv`](results/lightweight_table.csv): eight learned operating points.
+- [`results/jp2k_rd/jp2k_baseline_table.csv`](results/jp2k_rd/jp2k_baseline_table.csv): JPEG2000 aggregate sweep.
+- [`results/rd_curve/mbt2018_mean_rd.csv`](results/rd_curve/mbt2018_mean_rd.csv): pretrained MBT quality sweep (PSNR and MS-SSIM dB).
+- `results/*_per_image.csv`, `results/*_per_class.csv`: detailed test-set measurements.
+- [`results/m3_supplementary/`](results/m3_supplementary/): BD-rate and per-class comparison outputs.
+- [`LatexReport/figures/qualitative_l005_latest.png`](LatexReport/figures/qualitative_l005_latest.png): examples from the current `lambda=0.05` checkpoint.
+
+## Setup
+
+Install the packages in [`LatexReport/requirements.txt`](LatexReport/requirements.txt) into Python 3.12. On Windows, run the CompressAI-dependent scripts with `py -3.12`; other installed Python versions may not have the compatible CompressAI/PyTorch setup. Runtime and platform differences can affect speed and numerical details. A LaTeX distribution is needed to compile the report PDF.
+
+Place the extracted UC Merced images under `UCMerced_LandUse/<class>/<image>.tif`. The image folder is ignored by Git. Trained checkpoints are also ignored because each is larger than GitHub's regular 100 MB file limit. Obtain the eight `lightweight_mbt2018_N192_M320_lmbda*_seed42_*epochs.pth.zip` files and place them in `checkpoints/` before learned-model evaluation or the demo. Their absence from this repository means a fresh clone cannot run those steps until the checkpoints are supplied. The pretrained MBT model-zoo weights are fetched by CompressAI on first evaluation.
+
+## Reproduce evaluation
+
+Run commands from the repository root after installing dependencies and placing the dataset/checkpoints as described above.
+
+Evaluate JPEG2000 on the saved test split:
 
 ```bash
-python eval_lightweight.py --root UCMerced_LandUse --ckpts checkpoints/lightweight_mbt2018_seed42_100epochs.pth.zip --out results/lightweight_100ep --tag lightweight_100ep
+py -3.12 eval_jp2k.py eval --root UCMerced_LandUse --split splits/test.csv --full --out results/jp2k_rd
 ```
 
-Training is implemented in `train_eval.py`. See `LatexReport/requirements.txt` for the report environment's package list. The public [Kaggle notebook](https://www.kaggle.com/code/a7med3id/cse681lic) contains an earlier five-epoch smoke test; its initial test PSNR was `NaN`, and it is not the 100-epoch result reported above.
+Evaluate all eight learned checkpoints (replace the wildcard with the eight matching checkpoint paths, or omit `--ckpts` to discover checkpoints in `checkpoints/`):
 
-## Milestone 3 work
+```bash
+py -3.12 eval_lightweight.py --root UCMerced_LandUse --split splits/test.csv \
+  --checkpoint-dir checkpoints --out results --tag lightweight
+```
 
-The remaining work is to train and evaluate additional λ checkpoints for a learned rate-distortion curve, create matched-rate plots and comparisons, and run a controlled standard-convolution versus depthwise-separable ablation with N, M, data split, λ, optimizer, and training steps fixed. Pretrained `mbt2018_mean` evaluation on the full test split is also planned if weights are available. The 20-image pretrained pilot described in the proposal is reported but its detailed measurements are not available in the current report artifacts.
+Evaluate pretrained MBT2018-mean at qualities 1–8 and regenerate the comparison plot:
+
+```bash
+py -3.12 eval_mbt2018.py
+py -3.12 plot_rd_comparison.py
+py -3.12 report_analysis.py
+```
+
+The evaluation scripts write aggregate and per-image/per-class CSV files under `results/`. `report_analysis.py` writes supplementary BD-rate and per-class comparison CSVs. The saved aggregate tables in the repository let readers inspect the reported results without rerunning the models.
+
+## Real-bitstream demo
+
+`demo_codec.py` loads one checkpoint, compresses and decompresses one image using the learned entropy codec, saves the reconstruction, and writes a JSON record with actual bpp, PSNR, and encode/decode times. For example:
+
+```bash
+py -3.12 demo_codec.py \
+  --ckpt checkpoints/lightweight_mbt2018_N192_M320_lmbda0.05_seed42_200epochs.pth.zip \
+  --image UCMerced_LandUse/airplane/airplane52.tif \
+  --out results/demo_reconstruction.png --device cpu
+```
+
+The demo output path defaults to `results/demo_reconstruction.png`; its metrics are written to the corresponding `.json` file.
+
+
 
 ## References
 
-- Minnen, Ballé, and Toderici, [“Joint Autoregressive and Hierarchical Priors for Learned Image Compression”](https://arxiv.org/abs/1809.02736), 2018.
-- Bégaint et al., [“CompressAI: a PyTorch library and evaluation platform for learned image compression”](https://arxiv.org/abs/2011.03029), 2020.
-- Wang et al., [“Towards an Efficient Remote Sensing Image Compression Network with Visual State Space Model”](https://doi.org/10.3390/rs17030425), 2025.
+- Minnen, Ballé, and Toderici, ["Joint Autoregressive and Hierarchical Priors for Learned Image Compression"](https://arxiv.org/abs/1809.02736), 2018.
+- Bégaint et al., ["CompressAI: a PyTorch library and evaluation platform for learned image compression"](https://arxiv.org/abs/2011.03029), 2020.
+- UC Merced, [Land Use Dataset](http://weegee.vision.ucmerced.edu/datasets/landuse.html).
