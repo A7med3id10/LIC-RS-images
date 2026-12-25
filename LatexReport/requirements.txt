@@ -4,11 +4,11 @@ compressai==1.2.6
 torch==2.2.2
 torchvision==0.17.2
 numpy==1.26.4
-Pillow==10.4.0
+Pillow==13.0.0
 matplotlib==3.8.4
-pandas
-scipy
-pytorch-msssim
+pandas==2.2.3
+scipy==1.14.1
+pytorch-msssim==1.0.0
 
 # LaTeX tooling used for VS Code authoring and compilation
 # Install a local TeX distribution such as:
