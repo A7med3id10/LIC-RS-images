@@ -1,0 +1,33 @@
+Total trainable parameters: 11.084M
+  g_a                  0.263M
+  g_s                  0.271M
+  h_a                  2.397M
+  h_s                  8.142M
+  entropy_bottleneck   0.012M
+Train: 1680 images | Val: 210 images
+
+--> Saved best checkpoint to ./checkpoints/lightweight_mbt2018_N192_M320_lmbda0.0031_seed42_200epochs.pth.tar
+
+=== Real test evaluation (compress / decompress) ===
+Test (210 images) | real bpp: 0.2147 | PSNR: 28.01 dB
+
+--> Saved best checkpoint to ./checkpoints/lightweight_mbt2018_N192_M320_lmbda0.05_seed42_200epochs.pth.tar
+
+=== Real test evaluation (compress / decompress) ===
+Test (210 images) | real bpp: 0.7945 | PSNR: 31.49 dB
+
+--> Saved best checkpoint to ./checkpoints/lightweight_mbt2018_N192_M320_lmbda0.00061_seed42_200epochs.pth.tar
+
+=== Real test evaluation (compress / decompress) ===
+9359.5s	3002	Test (210 images) | real bpp: 0.0763 | PSNR: 24.94 dB
+
+--> Saved best checkpoint to ./checkpoints/lightweight_mbt2018_N192_M320_lmbda0.8317_seed42_200epochs.pth.tar
+
+=== Real test evaluation (compress / decompress) ===
+Test (210 images) | real bpp: 3.0079 | PSNR: 32.54 dB
+
+--> Saved best checkpoint to ./checkpoints/lightweight_mbt2018_N192_M320_lmbda0.07997_seed42_200epochs.pth.tar
+	
+=== Real test evaluation (compress / decompress) ===
+Test (210 images) | real bpp: 1.0313 | PSNR: 31.89 dB
+

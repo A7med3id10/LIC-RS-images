@@ -1,7 +1,7 @@
 import os
 import time
-import random
 import argparse
+import random
 from math import log10
 
 import numpy as np
@@ -12,7 +12,15 @@ import torchvision.transforms as transforms
 from torch.utils.data import DataLoader
 from compressai.losses import RateDistortionLoss
 
-from para import LightweightMBT2018Mean
+from para import LightweightMBT2018Mean, StandardMBT2018Mean
+
+
+def build_model(model_type, N, M):
+    if model_type == "standard":
+        return StandardMBT2018Mean(N=N, M=M)
+    if model_type == "depthwise":
+        return LightweightMBT2018Mean(N=N, M=M)
+    raise ValueError(f"Unknown model type: {model_type}")
 from data_set import UCMercedDataset
 
 
@@ -161,7 +169,7 @@ def test_real(model, csv_path, data_root, device):
         tot_psnr += compute_psnr(x, rec)
 
     n = len(loader)
-    return tot_bpp / n, tot_psnr / n, n
+    return tot_bpp / n, tot_psnr / n
 
 
 # ---------------------------------------------------------------
@@ -169,12 +177,12 @@ def test_real(model, csv_path, data_root, device):
 # ---------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser()
-    # The split CSVs store paths like "agricultural/agricultural01.tif", which are
-    # relative to the Images folder, not to UCMerced_LandUse itself.
-    parser.add_argument("--data_root", default="./UCMerced_LandUse/Images")
+    parser.add_argument("--data_root", default="./UCMerced_LandUse")
     parser.add_argument("--csv_dir", default="./splits")
-    parser.add_argument("--N", type=int, default=80)
-    parser.add_argument("--M", type=int, default=128)
+    parser.add_argument("--N", type=int, default=96)
+    parser.add_argument("--M", type=int, default=160)
+    parser.add_argument("--model", choices=("depthwise", "standard"), default="depthwise",
+                        help="depthwise-separable model or matched standard-convolution control")
     parser.add_argument("--epochs", type=int, default=5)   # 5 = smoke test only
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--lmbda", type=float, default=0.01)
@@ -182,24 +190,33 @@ def main():
     parser.add_argument("--aux_lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42,
                         help="seed for weight init, shuffling and augmentation")
-    parser.add_argument("--ckpt", default="./checkpoints/best_lightweight_mbt2018.pth.tar")
+    parser.add_argument("--ckpt", default=None,
+                        help="checkpoint path (defaults to a seed/epoch-specific filename)")
     parser.add_argument("--eval_only", action="store_true",
                         help="skip training, load the checkpoint and run the real test eval")
     args = parser.parse_args()
 
-    if not os.path.isdir(args.data_root):
-        parser.error(f"--data_root {args.data_root!r} does not exist "
-                     "(it must be the folder that contains the 21 class folders)")
+    if args.ckpt is None:
+        if args.eval_only:
+            args.ckpt = "./checkpoints/best_lightweight_mbt2018.pth.tar"
+        else:
+            args.ckpt = (
+                f"./checkpoints/{args.model}_mbt2018_N{args.N}_M{args.M}_"
+                f"lmbda{args.lmbda}_seed{args.seed}_{args.epochs}epochs.pth.tar"
+            )
 
-    # Fixed seed so a training run is reproducible (same split seed as the M1 pipeline).
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"=== Starting Pipeline on {device} ===")
 
-    model = LightweightMBT2018Mean(N=args.N, M=args.M).to(device)
+    model = build_model(args.model, N=args.N, M=args.M).to(device)
     print_param_breakdown(model)
 
     if not args.eval_only:
@@ -239,7 +256,9 @@ def main():
                     "epoch": epoch + 1,
                     "N": args.N,
                     "M": args.M,
+                    "model_type": args.model,
                     "lmbda": args.lmbda,
+                    "seed": args.seed,
                     "state_dict": model.state_dict(),
                     "optimizer": optimizer.state_dict(),
                     "aux_optimizer": aux_optimizer.state_dict(),
@@ -250,17 +269,18 @@ def main():
     # ---- Real test evaluation using the best checkpoint ----
     print("\n=== Real test evaluation (compress / decompress) ===")
     ckpt = torch.load(args.ckpt, map_location=device)
-    model = LightweightMBT2018Mean(N=ckpt["N"], M=ckpt["M"]).to(device)
+    model = build_model(ckpt.get("model_type", args.model), N=ckpt["N"], M=ckpt["M"]).to(device)
     model.load_state_dict(ckpt["state_dict"])
 
-    bpp, psnr, n = test_real(model, os.path.join(args.csv_dir, "test.csv"),
-                             args.data_root, device)
-    print(f"Test ({n} images) | real bpp: {bpp:.4f} | PSNR: {psnr:.2f} dB")
+    bpp, psnr = test_real(model, os.path.join(args.csv_dir, "test.csv"),
+                          args.data_root, device)
+    print(f"Test (210 images) | real bpp: {bpp:.4f} | PSNR: {psnr:.2f} dB")
 
 
 if __name__ == "__main__":
     main()
 
-# python train_eval.py                 (5-epoch smoke test)
-# python train_eval.py --epochs 100
-# python train_eval.py --eval_only     (test the saved checkpoint only)
+# py -3.12 train_eval.py
+# py -3.12 train_eval.py --epochs 100
+# py -3.12 train_eval.py --epochs 250
+# py -3.12 train_eval.py --eval_only

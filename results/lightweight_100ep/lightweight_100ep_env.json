@@ -1,0 +1,20 @@
+{
+  "python": "3.12.7",
+  "torch": "2.15.0+cpu",
+  "numpy": "1.26.4",
+  "device": "cpu",
+  "threads": 1,
+  "models": [
+    {
+      "ckpt": "checkpoints\\lightweight_mbt2018_seed42_100epochs.pth.zip",
+      "N": 80,
+      "M": 128,
+      "lmbda": 0.01,
+      "epoch": 100,
+      "params": 1832561,
+      "ckpt_file_mb": 22.1
+    }
+  ],
+  "timing": "enc_ms/dec_ms = per-image median wall time of model.compress / model.decompress (includes arithmetic coding), Intel64 Family 6 Model 94 Stepping 3, GenuineIntel",
+  "split": "splits\\test.csv"
+}

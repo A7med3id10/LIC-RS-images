@@ -68,6 +68,32 @@ class LightweightMBT2018Mean(MeanScaleHyperprior):
             DepthwiseSeparableDeconv2d(N, 3, kernel_size=5, stride=2, padding=2, output_padding=1),
         )
 
+
+class StandardMBT2018Mean(MeanScaleHyperprior):
+    """Standard-convolution control with the same Mean-Scale Hyperprior."""
+    def __init__(self, N=192, M=320, **kwargs):
+        super().__init__(N=N, M=M, **kwargs)
+        from compressai.layers import GDN
+
+        self.g_a = nn.Sequential(
+            nn.Conv2d(3, N, kernel_size=5, stride=2, padding=2),
+            GDN(N),
+            nn.Conv2d(N, N, kernel_size=5, stride=2, padding=2),
+            GDN(N),
+            nn.Conv2d(N, N, kernel_size=5, stride=2, padding=2),
+            GDN(N),
+            nn.Conv2d(N, M, kernel_size=5, stride=2, padding=2),
+        )
+        self.g_s = nn.Sequential(
+            nn.ConvTranspose2d(M, N, kernel_size=5, stride=2, padding=2, output_padding=1),
+            GDN(N, inverse=True),
+            nn.ConvTranspose2d(N, N, kernel_size=5, stride=2, padding=2, output_padding=1),
+            GDN(N, inverse=True),
+            nn.ConvTranspose2d(N, N, kernel_size=5, stride=2, padding=2, output_padding=1),
+            GDN(N, inverse=True),
+            nn.ConvTranspose2d(N, 3, kernel_size=5, stride=2, padding=2, output_padding=1),
+        )
+
 # try Shapes
 if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
