@@ -24,8 +24,9 @@ What is new compared with the M2 per-class CSV
     psnr, optionally msssim_db). This is the hook for the final comparison.
 
 Usage
-  python final_jp2k_tables.py --root UCMerced_LandUse/Images
-  python final_jp2k_tables.py --codec "Ours=results/ours/per_image.csv"
+  py -3.12 final_jp2k_tables.py --root UCMerced_LandUse
+  py -3.12 final_jp2k_tables.py --root UCMerced_LandUse \\
+      --codec "Ours=results/lightweight_per_image.csv"
 """
 
 import argparse
@@ -199,11 +200,12 @@ def compare_codec(name, path, m_ref, df_ref):
         oth = other if cls == "ALL" else other[other["class"] == cls]
         cr = ref.groupby("target_bpp")[["bpp", "psnr"]].mean()
         # one RD point per operating point (quality index / lambda / target rate)
-        key = next((k for k in ("target_bpp", "quality", "lambda", "target")
+        # eval_lightweight.py names this field `lmbda`; accept that spelling too.
+        key = next((k for k in ("target_bpp", "quality", "lambda", "lmbda", "target")
                     if k in oth), None)
         if key is None:
             raise SystemExit(f"{path}: needs a column naming the operating point "
-                             "(quality, lambda, target or target_bpp)")
+                             "(quality, lambda/lmbda, target or target_bpp)")
         co = oth.groupby(key)[["bpp", "psnr"]].mean()
         r["bd_rate_pct"] = bd_rate(cr["bpp"].to_numpy(), cr["psnr"].to_numpy(),
                                    co["bpp"].to_numpy(), co["psnr"].to_numpy())

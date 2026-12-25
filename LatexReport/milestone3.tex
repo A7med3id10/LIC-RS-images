@@ -114,8 +114,13 @@ final JPEG2000 curve. Our JPEG2000 numbers are of the same order as those report
 Merced by \citet{wang2025towards}.
 
 \subsection{Metrics \& Protocol}
-\todo{Student C: full comparison protocol for the learned codec (number of seeds,
-decode-time measurement, qualitative-crop selection).}
+The learned-codec sweep contains eight checkpoints from one training seed (42); the
+confidence intervals therefore describe test-image variation, not variation across
+training runs. Each test image is encoded and decoded from its real entropy-coded
+bitstream. Per-image encode and decode wall times are recorded by the evaluator, and
+the tables report medians over the 210 test images on one CPU thread. For the
+qualitative figure, the $\lambda=0.05$ checkpoint's test images are ranked by PSNR;
+the lowest-, median-, and highest-PSNR examples are shown. No crop selection is used.
 The baseline-side protocol, shared by both codecs, is:
 \begin{itemize}[leftmargin=*]
   \item \textbf{Metrics.} bpp from the real compressed size; PSNR on 8-bit RGB; MS-SSIM
@@ -354,6 +359,14 @@ forest & 0.885 & 30.98 & 31.45 & -0.47 \\
 
 The learned model trails JPEG2000 in PSNR for all ten displayed classes, with the largest gaps in storage tanks and parking lots. The complete 21-class table is saved at \texttt{results/m3\_supplementary/per\_class\_lambda005.csv}.
 
+The exact-anchor paired comparison and per-class BD-rate can be regenerated from the
+saved per-image files with
+\texttt{py -3.12 final\_jp2k\_tables.py --root UCMerced\_LandUse --codec
+"Ours=results/lightweight\_per\_image.csv"}; the output is
+\texttt{results/jp2k\_final/per\_class\_vs\_jp2k\_Ours.csv}. The operating-point
+column in the learned CSV is named \texttt{lmbda}, which the script accepts alongside
+\texttt{lambda} and the other documented names.
+
 \section{Discussion and Limitations}
 \label{sec:discussion}
 The evaluation pipeline produced eight complete real-bitstream operating points on the same test split as JPEG2000. Across the sweep, the learned model's mean bpp, PSNR, and MS-SSIM increase, but PSNR gains flatten at high rate. At 0.795 bpp, our model is below JPEG2000 and pretrained MBT2018-mean in PSNR, while its MS-SSIM is slightly above JPEG2000. The pretrained MBT model has a different training history and is an external reference, not a controlled architecture ablation. The negative cubic BD-rate estimates summarize integrated fits and do not contradict the high-rate penalty: the curves cross, and the rate advantage is concentrated toward the low-quality end. The visible qualitative examples show that means hide failures; the agricultural reconstruction contains a conspicuous checkerboard pattern.
@@ -370,7 +383,15 @@ We trained and evaluated a depthwise-separable Mean-Scale Hyperprior at eight ra
 split, the JPEG2000 baseline and its full RD curve, the reproducibility check, the
 matched-bpp/per-class protocol and script (\texttt{final\_jp2k\_tables.py}), and the final
 per-class JPEG2000 analysis (Section~\ref{sec:perclass}).
-\todo{Student B and Student C sentences.}
+
+\textbf{Ahmed Eid (Student B, learned codec):} depthwise-separable model implementation,
+training and checkpoint sweep, real-bitstream evaluation, architecture and training
+analysis, and the learned-codec results and demo.
+
+\textbf{Randa Medhat (Student C, evaluation and comparison):} test-set evaluation of
+the learned checkpoints and pretrained MBT2018-mean, matched-rate comparison and RD
+visualizations, per-class learned-codec analysis, and qualitative reconstruction
+examples.
 
 \bibliographystyle{unsrtnat}
 \bibliography{references}
