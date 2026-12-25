@@ -50,10 +50,10 @@ At our `lambda=0.05` operating point (0.7945 bpp), linear interpolation in actua
 | Method | PSNR (dB) | MS-SSIM | Enc (ms/image) | Dec (ms/image) |
 |---|---:|---:|---:|---:|
 | Ours, `lambda=0.05` | 31.48 ± 0.51 | 0.9807 | 432.1 | 799.9 |
-| JPEG2000, interpolated | 32.83 | 0.9769 | 11.9 | 2.4 |
-| Pretrained MBT2018-mean, interpolated | 34.18 | 0.9868 | 255.8 | 293.1 |
+| JPEG2000, interpolated | 32.83 | 0.9769 | 19.2 | 5.5 |
+| Pretrained MBT2018-mean, interpolated | 34.18 | 0.9868 | 244.1 | 282.3 |
 
-The interpolated baseline values have no confidence intervals. JPEG2000 and MBT timing values are also interpolated in actual bpp; MBT times come from per-image medians over the 210 test images at qualities 5 and 6, measured on CPU. At this rate, the learned model is 1.35 dB below JPEG2000 and 2.70 dB below pretrained MBT in PSNR using the displayed rounded values; its MS-SSIM is slightly above JPEG2000. This point does not imply that one method dominates across the whole curve. The cubic-fit BD-rate summary against JPEG2000 over common quality ranges is −7.34% for PSNR and −24.32% for MS-SSIM dB; these are curve-integrated summaries, not pointwise wins. See [`results/m3_supplementary/bd_rate.csv`](results/m3_supplementary/bd_rate.csv) and inspect the curves alongside them.
+The interpolated baseline values have no confidence intervals. JPEG2000 and MBT timing values are also interpolated in actual bpp; the displayed values interpolate the aggregate timing medians in the corresponding saved CSVs. At this rate, the learned model is 1.35 dB below JPEG2000 and 2.70 dB below pretrained MBT in PSNR using the displayed rounded values; its MS-SSIM is slightly above JPEG2000. This point does not imply that one method dominates across the whole curve. The cubic-fit BD-rate summary against JPEG2000 over common quality ranges is −7.34% for PSNR and −24.32% for MS-SSIM dB; these are curve-integrated summaries, not pointwise wins. See [`results/m3_supplementary/bd_rate.csv`](results/m3_supplementary/bd_rate.csv) and inspect the curves alongside them.
 
 At fixed actual-bpp anchors, the learned model's mean per-class PSNR gap versus JPEG2000 is +0.76 dB at 0.25 bpp, −0.31 dB at 0.50 bpp, −2.26 dB at 1 bpp, and −6.17 dB at 2 bpp. The full paired per-class anchor and BD-rate results are in [`results/jp2k_final/per_class_vs_jp2k_Ours.csv`](results/jp2k_final/per_class_vs_jp2k_Ours.csv) and Table 6 of the report.
 

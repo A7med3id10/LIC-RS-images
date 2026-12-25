@@ -43,7 +43,7 @@
 \end{center}
 
 \begin{abstract}
-Remote-sensing platforms must compress image collections under storage and downlink limits while preserving image detail. We evaluate a Mean-Scale Hyperprior whose analysis and synthesis transforms use depthwise-separable convolutions, comparing it with JPEG2000 and the pretrained CompressAI MBT2018-mean model. Experiments use the 2,100-image UC Merced dataset with a fixed class-stratified split of 1,680 training, 210 validation, and 210 test images. Eight learned checkpoints ($N=192$, $M=320$, seed 42, 200 epochs) span 0.076--3.008 bpp. At 0.795 bpp, our model obtains 31.48 dB PSNR and 0.9807 MS-SSIM; interpolated JPEG2000 gives 32.83 dB and 0.9769, while pretrained MBT2018-mean gives 34.18 dB PSNR and 0.9868 MS-SSIM. The learned and JPEG2000 curves cross: our model is more rate-efficient at some low-quality points but requires substantially more bits at high PSNR. Cubic BD-rate fits estimate $-7.34\%$ for PSNR and $-24.32\%$ for MS-SSIM dB, but these integrated summaries are sensitive to sparse points and high-rate flattening and do not imply pointwise dominance. Analytical transform counts estimate 8.9 times fewer MACs, while measured CPU runtime remains much slower than JPEG2000. The study finds a transform-compute reduction without establishing an end-to-end edge-speed or high-rate quality improvement.
+Remote-sensing platforms must compress image collections under storage and downlink limits while preserving image detail. We evaluate a Mean-Scale Hyperprior whose analysis and synthesis transforms use depthwise-separable convolutions, comparing it with JPEG2000 and the pretrained CompressAI MBT2018-mean model. Experiments use the 2,100-image UC Merced dataset with a fixed class-stratified split of 1,680 training, 210 validation, and 210 test images. Eight learned checkpoints ($N=192$, $M=320$, seed 42, up to 200 epochs) span 0.076--3.008 bpp. At 0.795 bpp, our model obtains 31.48 dB PSNR and 0.9807 MS-SSIM; interpolated JPEG2000 gives 32.83 dB and 0.9769, while pretrained MBT2018-mean gives 34.18 dB PSNR and 0.9868 MS-SSIM. The learned and JPEG2000 curves cross: our model is more rate-efficient at some low-quality points but requires substantially more bits at high PSNR. Cubic BD-rate fits estimate $-7.34\%$ for PSNR and $-24.32\%$ for MS-SSIM dB, but these integrated summaries are sensitive to sparse points and high-rate flattening and do not imply pointwise dominance. Analytical transform counts estimate 8.9 times fewer MACs, while measured CPU runtime remains much slower than JPEG2000. The study finds a transform-compute reduction without establishing an end-to-end edge-speed or high-rate quality improvement.
 \end{abstract}
 
 \section{Introduction}
@@ -131,9 +131,11 @@ The baseline-side protocol, shared by both codecs, is:
   quality index, not by a target. We therefore interpolate \emph{each image's own} RD
   curve, linearly in quality versus $\log(\text{bpp})$, to the anchor rates
   $\{0.10, 0.25, 0.50, 0.75, 1.00, 1.50, 2.00\}$~bpp, and average over images
-  afterwards. All anchors lie inside every test image's measured range, so no
-  extrapolation is needed. Differences between codecs are computed per image at the same
-  anchor, then averaged (a paired comparison).
+  afterwards. Anchors outside an image's measured range are treated as unavailable; we
+  do not extrapolate. The valid-image counts at 0.10, 0.25, 0.50, 0.75, 1.00, 1.50, and
+  2.00~bpp are respectively 156, 210, 210, 210, 210, 206, and 194 out of 210. Differences
+  between codecs are computed per image at the same anchor, then averaged (a paired
+  comparison).
   \item \textbf{Uncertainty.} 95\% confidence interval of the mean. For the 210-image
   mean the normal approximation is used; for per-class means ($n=10$) we use the
   Student-$t$ quantile ($t_{0.975,9}=2.262$), since the normal value would give intervals
@@ -142,8 +144,9 @@ The baseline-side protocol, shared by both codecs, is:
   $\log(\text{bpp})$ against PSNR over the overlapping quality range, computed overall
   and per class.
   \item \textbf{Single matched operating point.} The $\lambda=0.05$ comparison below
-  interpolates aggregate JPEG2000 and MBT means linearly in actual bpp between their
-  neighboring measured points. Per-image anchor tables use linear interpolation in
+  interpolates aggregate JPEG2000 and MBT quality metrics linearly in actual bpp between
+  their neighboring measured points; timing medians are interpolated between the same
+  saved operating points. Per-image anchor tables use linear interpolation in
   quality versus $\log(\text{bpp})$; BD-rate uses cubic fits of $\log(\text{bpp})$
   versus quality.
 \end{itemize}
@@ -194,7 +197,7 @@ $\lambda$ & Actual bpp & PSNR (dB) & MS-SSIM & MS-SSIM (dB) & Enc / dec (ms) \\
 \end{table}
 
 \subsection{Matched-rate comparison}
-At the $\lambda=0.05$ learned point (0.7945 bpp), interpolated JPEG2000 gives 32.83 dB PSNR and 0.9769 MS-SSIM, compared with 31.48 dB and 0.9807 for our model. Interpolating the pretrained MBT2018-mean curve between quality levels 5 and 6 gives 34.18 dB PSNR and 0.9868 MS-SSIM at this rate. Using the displayed rounded values, our model is 1.35 dB below JPEG2000 and 2.70 dB below pretrained MBT2018-mean in PSNR, while its MS-SSIM is 0.0038 above JPEG2000. JPEG2000's interpolated median times are 11.9 ms encode and 2.4 ms decode; our medians are 432.1 ms and 799.9 ms. MBT's per-image median encode/decode times were measured on the CPU over all 210 test images at each quality, then linearly interpolated in actual bpp from qualities 5 and 6 to 0.7945 bpp. These CPU results do not establish edge-device performance.
+At the $\lambda=0.05$ learned point (0.7945 bpp), interpolated JPEG2000 gives 32.83 dB PSNR and 0.9769 MS-SSIM, compared with 31.48 dB and 0.9807 for our model. Interpolating the pretrained MBT2018-mean curve between quality levels 5 and 6 gives 34.18 dB PSNR and 0.9868 MS-SSIM at this rate. Using the displayed rounded values, our model is 1.35 dB below JPEG2000 and 2.70 dB below pretrained MBT2018-mean in PSNR, while its MS-SSIM is 0.0038 above JPEG2000. From the saved aggregate timing medians, JPEG2000's interpolated times are 19.2 ms encode and 5.5 ms decode; our medians are 432.1 ms and 799.9 ms. MBT's per-image median encode/decode times were measured on the CPU over all 210 test images at each quality, then linearly interpolated in actual bpp from qualities 5 and 6 to 0.7945 bpp, giving 244.1 ms and 282.3 ms. These CPU results do not establish edge-device performance.
 
 \begin{table}[H]
 \centering
@@ -205,9 +208,9 @@ At the $\lambda=0.05$ learned point (0.7945 bpp), interpolated JPEG2000 gives 32
 \toprule
 Method & Actual bpp & PSNR (dB) & MS-SSIM & Enc (ms) & Dec (ms) \\
 \midrule
-JPEG2000 (interpolated) & 0.795 & 32.83 & 0.9769 & 11.9 & 2.4 \\
+JPEG2000 (interpolated) & 0.795 & 32.83 & 0.9769 & 19.2 & 5.5 \\
 Ours ($\lambda=0.05$) & 0.795 & $31.48\pm0.51$ & 0.9807 & 432.1 & 799.9 \\
-\shortstack{MBT2018-mean\\(pretrained)} & 0.795 & 34.18 & 0.9868 & 255.8 & 293.1 \\
+\shortstack{MBT2018-mean\\(pretrained)} & 0.795 & 34.18 & 0.9868 & 244.1 & 282.3 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -353,12 +356,12 @@ The depthwise-separable transforms use about 21.8 times fewer transform paramete
 
 \subsection{Learned codec per-class comparison at fixed bpp anchors}
 \label{sec:perclass-learned}
-Table~\ref{tab:perclass-ours} reports paired learned-minus-JPEG2000 PSNR differences at fixed actual-bpp anchors, plus per-class BD-rate. Each class contains 10 test images; the All classes row pools the full 210-image test split. Positive $\Delta$PSNR favors the learned codec, while negative BD-rate means fewer bits for the learned codec at matched quality.
+Table~\ref{tab:perclass-ours} reports paired learned-minus-JPEG2000 PSNR differences at fixed actual-bpp anchors, plus per-class BD-rate. The test split contains 10 images per class, but an image contributes to an anchor only when its learned rate range covers that anchor; therefore, support varies. The All classes row pools the valid paired images at each anchor. Positive $\Delta$PSNR favors the learned codec, while negative BD-rate means fewer bits for the learned codec at matched quality.
 
 \begin{table}[H]
 \centering
 \scriptsize
-\caption{Paired learned-minus-JPEG2000 PSNR difference (dB) at fixed actual-bpp anchors and per-class BD-rate for $\lambda=0.05$. Values are per-class means ($n=10$); the final row pools all 210 images. A dash marks an unavailable class-level anchor.}
+\caption{Paired learned-minus-JPEG2000 PSNR difference (dB) at fixed actual-bpp anchors and per-class BD-rate for $\lambda=0.05$. Values are per-class means over available paired images; support varies at the extreme anchors. The final row pools available pairs for each anchor. A dash marks a class with no valid anchor.}
 \label{tab:perclass-ours}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
@@ -391,6 +394,15 @@ All classes & +1.32 & +0.76 & -0.31 & -2.26 & -6.17 & -7.3 \\
 \end{tabular}
 \end{table}
 
+Valid paired-image counts for the displayed anchors are 156/210 at 0.10~bpp, 210/210
+at 0.25, 0.50, and 1.00~bpp, and 194/210 at 2.00~bpp. At 0.10~bpp, the classes with
+fewer than 10 supporting images are buildings (7), chaparral (5), denseresidential (3),
+harbor (2), intersection (6), mediumresidential (5), mobilehomepark (1), parkinglot (0),
+sparseresidential (9), storagetanks (9), and tenniscourt (9). At 2.00~bpp, beach has 3
+supporting images, golfcourse has 5, and agricultural, baseballdiamond, river, and
+storagetanks each have 9. The remaining protocol anchors have support 210/210 at
+0.75~bpp and 206/210 at 1.50~bpp (beach: 7; river: 9).
+
 At 0.10~bpp, the pooled All classes mean gap is $+1.32$~dB; the parkinglot class-level anchor is unavailable. At 0.25~bpp, the learned codec is ahead in 20 of 21 classes. At 0.50~bpp it is positive in seven classes, although Harbor's difference rounds to $+0.00$~dB; at 1.00~bpp it is positive in none. The All classes mean gap is $+0.76$~dB at 0.25~bpp, $-0.31$~dB at 0.50~bpp, $-2.26$~dB at 1.00~bpp, and $-6.17$~dB at 2.00~bpp. Per-class BD-rate is negative for 18 of 21 classes and ranges from $-17.3\%$ to $+13.1\%$. The full precision output is saved at \texttt{results/jp2k\_final/per\_class\_vs\_jp2k\_Ours.csv}.
 
 The exact-anchor comparison and per-class BD-rate can be regenerated from the saved
@@ -403,7 +415,7 @@ alongside \path{lambda} and the other documented names. The output is
 \label{sec:discussion}
 The evaluation pipeline produced eight complete real-bitstream operating points on the same test split as JPEG2000. Across the sweep, the learned model's mean bpp, PSNR, and MS-SSIM increase, but PSNR gains flatten at high rate. At 0.795 bpp, our model is below JPEG2000 and pretrained MBT2018-mean in PSNR, while its MS-SSIM is slightly above JPEG2000. The pretrained MBT model has a different training history and is an external reference, not a controlled architecture ablation. The negative cubic BD-rate estimates summarize integrated fits and do not contradict the high-rate penalty: the curves cross, and the rate advantage is concentrated toward the low-quality end. The full-frame and enlarged qualitative views show localized errors that are hidden by averages; agricultural15 loses fine contrast in its repeating diagonal texture.
 
-Runtime is the main negative result for the intended edge setting. On the measured CPU, encode and decode are hundreds of milliseconds per image for the learned model and pretrained MBT, while JPEG2000 takes approximately 12 ms and 2.4 ms at the matched rate. We cannot attribute this gap solely to the neural transforms: entropy coding, framework overhead, implementation, and CPU kernels all contribute. No target-device measurement or peak-memory/energy measurement is available. The analytical ablation isolates transform parameter/MAC cost but does not measure the effect on reconstruction quality or end-to-end runtime. Other limitations are the modest 2,100-image single-region dataset, one training seed, a mismatch in byte accounting (learned entropy strings versus full raw JPEG2000 codestream), and incomplete archival of training hyperparameters. The pretrained MBT reference also has a different training history from our model. Published remote-sensing methods use different datasets and protocols, so no direct SOTA ranking is claimed. The learned PSNR curve plateaus above about 1~bpp, with only about 1~dB gain from 0.8 to 3.0~bpp. We have not isolated the cause; possible contributors include undertraining, capacity limits at $N=192$, $M=320$, or the depthwise architecture. Without a controlled standard-convolution ablation, we do not attribute the plateau to the depthwise design.
+Runtime is the main negative result for the intended edge setting. On the measured CPU, encode and decode are hundreds of milliseconds per image for the learned model and pretrained MBT, while JPEG2000 takes approximately 19.2 ms and 5.5 ms at the matched rate. We cannot attribute this gap solely to the neural transforms: entropy coding, framework overhead, implementation, and CPU kernels all contribute. No target-device measurement or peak-memory/energy measurement is available. The analytical ablation isolates transform parameter/MAC cost but does not measure the effect on reconstruction quality or end-to-end runtime. Other limitations are the modest 2,100-image single-region dataset, one training seed, a mismatch in byte accounting (learned entropy strings versus full raw JPEG2000 codestream), and incomplete archival of training hyperparameters. The pretrained MBT reference also has a different training history from our model. Published remote-sensing methods use different datasets and protocols, so no direct SOTA ranking is claimed. The learned PSNR curve plateaus above about 1~bpp, with only about 1~dB gain from 0.8 to 3.0~bpp. We have not isolated the cause; possible contributors include undertraining, capacity limits at $N=192$, $M=320$, or the depthwise architecture. Without a controlled standard-convolution ablation, we do not attribute the plateau to the depthwise design.
 
 \section{Conclusion}
 \label{sec:conclusion}
