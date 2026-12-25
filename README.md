@@ -72,7 +72,7 @@ At fixed actual-bpp anchors, the learned model's mean per-class PSNR gap versus 
 
 ## Setup
 
-`LatexReport/requirements.txt` gives recommended package pins for Python 3.12. The captured learned-evaluation record in `results/lightweight_env.json` reports PyTorch 2.15.0+cpu, while the requirements file pins PyTorch 2.2.2 and CompressAI 1.2.6; it is an install target rather than a record of the measured environment. On Windows, run the CompressAI-dependent scripts with `py -3.12`. Runtime and platform differences can affect speed and numerical details. A LaTeX distribution is needed to compile the report PDF.
+Install the recommended Python 3.12 dependencies from the repository-root [`requirements.txt`](requirements.txt) with `py -3.12 -m pip install -r requirements.txt`. The pins are an install target rather than a record of the measured environment: `results/lightweight_env.json` reports PyTorch 2.15.0+cpu, while the requirements file pins PyTorch 2.2.2. Runtime and platform differences can affect speed and numerical details. A LaTeX distribution is needed to compile the report PDF.
 
 Place the extracted UC Merced images under `UCMerced_LandUse/<class>/<image>.tif`. The image folder is ignored by Git. Trained checkpoints are also ignored because each is larger than GitHub's regular 100 MB file limit. Obtain the eight `lightweight_mbt2018_N192_M320_lmbda*_seed42_*epochs.pth.zip` files and place them in `checkpoints/` before learned-model evaluation or the demo. Their absence from this repository means a fresh clone cannot run those steps until the checkpoints are supplied. The pretrained MBT model-zoo weights are fetched by CompressAI on first evaluation.
 

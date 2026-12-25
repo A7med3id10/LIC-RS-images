@@ -1,0 +1,11 @@
+# Recommended Python dependencies for the project scripts.
+# Install with: py -3.12 -m pip install -r requirements.txt
+compressai==1.2.6
+torch==2.2.2
+torchvision==0.17.2
+numpy==1.26.4
+Pillow==10.4.0
+matplotlib==3.8.4
+pandas
+scipy
+pytorch-msssim
